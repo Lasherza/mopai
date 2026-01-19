@@ -1,0 +1,4 @@
+project_id = "tsrxrfmfxccckatgxbwf"
+
+[functions.analyze-mop]
+verify_jwt = false

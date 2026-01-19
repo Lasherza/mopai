@@ -1,0 +1,13 @@
+#!/bin/sh
+# Auto-populate the commit message if it's empty to avoid aborted commits in non-interactive environments.
+# Usage by git: prepare-commit-msg <msg-file> <commit-source> <sha1>
+MSG_FILE="$1"
+COMMIT_SOURCE="$2"
+BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)
+
+# If message file exists and is empty, populate a default message
+if [ -f "$MSG_FILE" ]; then
+  if [ -z "$(cat "$MSG_FILE" | tr -d '[:space:]')" ]; then
+    echo "chore($BRANCH): automated commit" > "$MSG_FILE"
+  fi
+fi

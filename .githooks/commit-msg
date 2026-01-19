@@ -1,0 +1,13 @@
+#!/bin/sh
+# Ensure commit message is not empty. If empty, populate a default message so commits from GUIs or automation don't fail.
+MSG_FILE="$1"
+BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)
+
+if [ -f "$MSG_FILE" ]; then
+  # If message file is empty or only whitespace, populate default
+  if [ -z "$(cat "$MSG_FILE" | tr -d '[:space:]')" ]; then
+    echo "chore($BRANCH): automated commit" > "$MSG_FILE"
+  fi
+fi
+
+exit 0
