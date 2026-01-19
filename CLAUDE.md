@@ -6,6 +6,23 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 MOP Analysis Agent - An AI-powered web application for analyzing Method of Procedure (MOP) documents in telecommunications infrastructure changes. Users upload MOP documents, select a technology domain, and receive AI-generated analysis with scoring across Pre-Checks, Operation Steps, Rollback Steps, and Post-Checks.
 
+## Local Setup (Ubuntu/WSL)
+
+```bash
+# Install nvm
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.7/install.sh | bash
+source ~/.bashrc
+
+# Install Node.js LTS (includes npm)
+nvm install --lts
+
+# Install dependencies and run
+npm install
+npm run dev
+```
+
+App runs at http://localhost:8080
+
 ## Development Commands
 
 ```bash
@@ -59,10 +76,11 @@ IPCORE, Packet Core, Radio Network, Transmission Network, Billing/Revenue, DevOp
 
 ## Configuration Notes
 
+- **Environment**: Ubuntu on WSL (Windows Subsystem for Linux)
 - **Path alias**: `@/*` maps to `src/*`
 - **TypeScript**: Strict mode disabled (noImplicitAny, strictNullChecks off)
 - **ESLint**: no-unused-vars disabled
-- **Environment**: Variables pre-configured in `.env` (Supabase keys)
+- **Env vars**: Pre-configured in `.env` (Supabase keys)
 - **Git hooks**: `.githooks/` contains auto-commit message generation
 
 ## Lovable Platform
