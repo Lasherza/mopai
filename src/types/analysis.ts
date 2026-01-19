@@ -4,11 +4,20 @@ export interface SectionScore {
   recommendations: string[];
 }
 
+export const CHANGE_TYPES = [
+  "Standard Change",
+  "Work Order",
+  "CAB Change"
+] as const;
+
+export type ChangeType = typeof CHANGE_TYPES[number];
+
 export interface AnalysisResponse {
   title?: string;
   domain: string;
   system?: string;
   benefitOfChange?: string;
+  changeType?: ChangeType;
   overallScore: number;
   preChecks: SectionScore;
   operationSteps: SectionScore;

@@ -19,10 +19,19 @@ const TECHNOLOGY_DOMAINS = [
   "Data Engineering"
 ] as const;
 
+const CHANGE_TYPES = [
+  "Standard Change",
+  "Work Order",
+  "CAB Change"
+] as const;
+
 const requestSchema = z.object({
   documentContent: z.string().min(1, "Document content cannot be empty").max(500000, "Document too large (max 500KB)"),
   domain: z.enum(TECHNOLOGY_DOMAINS as unknown as [string, ...string[]], {
     errorMap: () => ({ message: "Invalid technology domain" })
+  }),
+  changeType: z.enum(CHANGE_TYPES as unknown as [string, ...string[]], {
+    errorMap: () => ({ message: "Invalid change type" })
   }),
   fileName: z.string().min(1).max(255),
   benefitOfChange: z.string().max(1000).optional(),
@@ -147,6 +156,100 @@ Consider data platform technologies:
   }
 }
 
+// Change type-specific scoring context with explicit numeric adjustments
+function getChangeTypeContext(changeType: string): string {
+  switch (changeType) {
+    case "Standard Change":
+      return `STANDARD CHANGE - LENIENT SCORING MODE
+
+═══════════════════════════════════════════════════════════════════
+⚡ MANDATORY SCORING ADJUSTMENT: ADD +1.5 to all raw scores (cap at 10)
+═══════════════════════════════════════════════════════════════════
+
+This is a pre-approved, low-risk Standard Change. Apply GENEROUS scoring:
+
+SCORE CONVERSION TABLE (you MUST apply this):
+- Raw assessment 8.5+ → Final score: 10.0
+- Raw assessment 7.0 → Final score: 8.5
+- Raw assessment 6.0 → Final score: 7.5
+- Raw assessment 5.0 → Final score: 6.5
+- Raw assessment 4.0 → Final score: 5.5
+
+SCORING CRITERIA:
+- If basic steps are present, start with raw score 6-7 minimum
+- Only deduct points for critical safety/service-impacting issues
+- Missing sections: -1 penalty each (applied to raw score)
+- Accept abbreviated procedures as adequate
+- Do NOT penalize for missing details that aren't safety-critical
+
+RECOMMENDATIONS: Provide only HIGH-LEVEL, brief recommendations
+- Maximum 2-3 recommendations per section
+- Focus solely on critical safety gaps
+- Skip minor documentation improvements
+- Keep recommendations to 1-2 sentences each`;
+
+    case "Work Order":
+      return `WORK ORDER - BALANCED SCORING MODE
+
+═══════════════════════════════════════════════════════════════════
+⚡ SCORING ADJUSTMENT: None - use raw scores directly
+═══════════════════════════════════════════════════════════════════
+
+This is a Work Order requiring moderate scrutiny. Apply NEUTRAL scoring:
+
+SCORE CONVERSION TABLE (no adjustment):
+- Raw assessment 8.0 → Final score: 8.0
+- Raw assessment 7.0 → Final score: 7.0
+- Raw assessment 6.0 → Final score: 6.0
+- Raw assessment 5.0 → Final score: 5.0
+
+SCORING CRITERIA:
+- Expect reasonable procedural detail
+- Score based on completeness and clarity
+- Missing sections: -2 penalty each
+- Balance risk identification with practicality
+- Standard documentation completeness expected
+
+RECOMMENDATIONS: Provide MODERATE detail
+- 3-5 recommendations per section typical
+- Address significant gaps with specific suggestions
+- Include improvement priorities`;
+
+    case "CAB Change":
+      return `CAB CHANGE - STRICT SCORING MODE
+
+═══════════════════════════════════════════════════════════════════
+⚡ MANDATORY SCORING ADJUSTMENT: SUBTRACT -1.5 from all raw scores (floor at 0)
+═══════════════════════════════════════════════════════════════════
+
+This is a CAB Change requiring rigorous analysis. Apply STRICT scoring:
+
+SCORE CONVERSION TABLE (you MUST apply this):
+- Raw assessment 10.0 → Final score: 8.5
+- Raw assessment 8.0 → Final score: 6.5
+- Raw assessment 7.0 → Final score: 5.5
+- Raw assessment 6.0 → Final score: 4.5
+- Raw assessment 5.0 → Final score: 3.5
+
+SCORING CRITERIA:
+- Start with raw score assuming document needs improvement
+- Only award raw 8+ for exceptional, comprehensive documentation
+- Missing sections: -3 penalty each (applied to raw score)
+- Penalize ANY ambiguity, vague language, or missing detail
+- Require explicit verification criteria for every step
+- Expect rollback procedures to be fully detailed and tested
+
+RECOMMENDATIONS: Provide COMPREHENSIVE, detailed recommendations
+- 5-10 recommendations per section typical
+- Include specific commands, expected outputs, verification steps
+- Be exhaustive - list ALL potential improvements
+- Reference industry standards and best practices`;
+
+    default:
+      return "";
+  }
+}
+
 serve(async (req) => {
   console.log("analyze-mop function invoked", { method: req.method });
   
@@ -177,8 +280,8 @@ serve(async (req) => {
       );
     }
 
-    const { documentContent, domain, fileName, benefitOfChange, systemWorkedOn } = validationResult.data;
-    console.log("Validation passed, processing document");
+    const { documentContent, domain, changeType, fileName, benefitOfChange, systemWorkedOn } = validationResult.data;
+    console.log("Validation passed, processing document", { changeType });
     
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
     if (!LOVABLE_API_KEY) {
@@ -191,8 +294,25 @@ serve(async (req) => {
 
     // Domain-specific context for enhanced scoring relevance
     const domainContext = getDomainSpecificContext(domain);
-    
-    const systemPrompt = `You are an ITIL 4 Change Enablement expert specializing in Telecommunications infrastructure. 
+    const changeTypeContext = getChangeTypeContext(changeType);
+
+    const systemPrompt = `You are an ITIL 4 Change Enablement expert specializing in Telecommunications infrastructure.
+
+╔═══════════════════════════════════════════════════════════════════════════════╗
+║                    CRITICAL: CHANGE TYPE SCORING RULES                        ║
+╠═══════════════════════════════════════════════════════════════════════════════╣
+║  Change Type: ${changeType.padEnd(62)}║
+║                                                                               ║
+║  ${changeType === "Standard Change" ? "➕ YOU MUST ADD +1.5 to all section scores (cap at 10)            " : changeType === "CAB Change" ? "➖ YOU MUST SUBTRACT -1.5 from all section scores (floor at 0)  " : "➡️  Use raw scores without adjustment                              "}║
+║                                                                               ║
+║  The SAME document MUST receive DIFFERENT scores based on Change Type:        ║
+║  • Standard Change: ~8.0 for adequate documentation                           ║
+║  • Work Order:      ~6.5 for adequate documentation                           ║
+║  • CAB Change:      ~5.0 for adequate documentation                           ║
+╚═══════════════════════════════════════════════════════════════════════════════╝
+
+${changeTypeContext}
+
 Your role is to analyze Method of Procedure (MOP) documents specifically for the ${domain} domain and evaluate them against ${domain}-specific industry best practices.
 
 CRITICAL: Your analysis and scoring MUST be relevant to the ${domain} domain. Consider domain-specific:
@@ -239,13 +359,21 @@ Provide a comprehensive risk assessment and executive summary focused on ${domai
 
     const userPrompt = `Analyze this MOP document for the ${domain} domain.
 
+CHANGE TYPE: ${changeType}
+${changeType === "CAB Change" ? "⚠️ This is a CAB Change - apply your MOST RIGOROUS and THOROUGH analysis." : ""}
+${changeType === "Standard Change" ? "ℹ️ This is a Standard Change - focus on critical issues only, apply lenient scoring." : ""}
+${changeType === "Work Order" ? "ℹ️ This is a Work Order - apply balanced, moderate scrutiny." : ""}
+
 IMPORTANT: This document may or may not have clearly labeled sections. You MUST:
 1. Identify and extract content that represents Pre-Checks (validation before implementation)
 2. Identify and extract content that represents Operation Steps (main implementation procedures)
 3. Identify and extract content that represents Rollback Steps (recovery procedures if issues occur)
 4. Identify and extract content that represents Post Checks (verification after implementation)
 
-If a section is missing or empty, score it 0 and note that it was not found in the document.
+If a section is missing or empty, apply the appropriate penalty based on Change Type:
+- Standard Change: -1 per missing section
+- Work Order: -2 per missing section
+- CAB Change: -3 per missing section
 
 File: ${fileName}
 
@@ -266,7 +394,7 @@ ${documentContent}`;
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-2.5-flash",
+        model: "anthropic/claude-opus-4",
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt },
@@ -281,49 +409,50 @@ ${documentContent}`;
                 type: "object",
                 properties: {
                   domain: { type: "string" },
-                  overallScore: { type: "number", description: "Average of four section scores (0-10)" },
+                  overallScore: { type: "number", description: "Average of four section scores (0-10). CRITICAL: Apply Change Type adjustment first - Standard Change adds +1.5, CAB Change subtracts -1.5, Work Order uses raw score." },
                   preChecks: {
                     type: "object",
                     properties: {
-                      score: { type: "number", description: "Score from 0-10" },
+                      score: { type: "number", description: "Score 0-10 WITH Change Type adjustment applied: Standard (+1.5), Work Order (0), CAB (-1.5)" },
                       findings: { type: "array", items: { type: "string" } },
-                      recommendations: { type: "array", items: { type: "string" } }
+                      recommendations: { type: "array", items: { type: "string" }, description: "Standard: 2-3 brief items. Work Order: 3-5 items. CAB: 5-10 detailed items." }
                     },
                     required: ["score", "findings", "recommendations"]
                   },
                   operationSteps: {
                     type: "object",
                     properties: {
-                      score: { type: "number", description: "Score from 0-10" },
+                      score: { type: "number", description: "Score 0-10 WITH Change Type adjustment applied: Standard (+1.5), Work Order (0), CAB (-1.5)" },
                       findings: { type: "array", items: { type: "string" } },
-                      recommendations: { type: "array", items: { type: "string" } }
+                      recommendations: { type: "array", items: { type: "string" }, description: "Standard: 2-3 brief items. Work Order: 3-5 items. CAB: 5-10 detailed items." }
                     },
                     required: ["score", "findings", "recommendations"]
                   },
                   rollbackSteps: {
                     type: "object",
                     properties: {
-                      score: { type: "number", description: "Score from 0-10" },
+                      score: { type: "number", description: "Score 0-10 WITH Change Type adjustment applied: Standard (+1.5), Work Order (0), CAB (-1.5)" },
                       findings: { type: "array", items: { type: "string" } },
-                      recommendations: { type: "array", items: { type: "string" } }
+                      recommendations: { type: "array", items: { type: "string" }, description: "Standard: 2-3 brief items. Work Order: 3-5 items. CAB: 5-10 detailed items." }
                     },
                     required: ["score", "findings", "recommendations"]
                   },
                   postChecks: {
                     type: "object",
                     properties: {
-                      score: { type: "number", description: "Score from 0-10" },
+                      score: { type: "number", description: "Score 0-10 WITH Change Type adjustment applied: Standard (+1.5), Work Order (0), CAB (-1.5)" },
                       findings: { type: "array", items: { type: "string" } },
-                      recommendations: { type: "array", items: { type: "string" } }
+                      recommendations: { type: "array", items: { type: "string" }, description: "Standard: 2-3 brief items. Work Order: 3-5 items. CAB: 5-10 detailed items." }
                     },
                     required: ["score", "findings", "recommendations"]
                   },
                   riskAssessment: { type: "string", description: "Comprehensive risk analysis" },
                   summary: { type: "string", description: "Executive summary of the analysis" },
                   benefitOfChange: { type: "string", description: "Stated benefit of the change (if provided by the user)" },
-                  system: { type: "string", description: "Specific system/application/device worked on (if provided by the user)" }
+                  system: { type: "string", description: "Specific system/application/device worked on (if provided by the user)" },
+                  changeType: { type: "string", description: "The change type that was analyzed (Standard Change, Work Order, or CAB Change)" }
                 },
-                required: ["domain", "overallScore", "preChecks", "operationSteps", "rollbackSteps", "postChecks", "riskAssessment", "summary"]
+                required: ["domain", "overallScore", "preChecks", "operationSteps", "rollbackSteps", "postChecks", "riskAssessment", "summary", "changeType"]
               }
             }
           }
@@ -363,15 +492,17 @@ ${documentContent}`;
     }
     
     const analysisResult = JSON.parse(toolCall.function.arguments);
-    // Preserve the user-provided benefit and system so they can be shown with the results
+    // Preserve the user-provided values so they can be shown with the results
     if (benefitOfChange) {
       analysisResult.benefitOfChange = benefitOfChange;
     }
     if (systemWorkedOn) {
       analysisResult.system = systemWorkedOn;
     }
+    // Always include the change type
+    analysisResult.changeType = changeType;
 
-    console.log("Analysis complete, returning results");
+    console.log("Analysis complete, returning results", { changeType, overallScore: analysisResult.overallScore });
 
     return new Response(JSON.stringify(analysisResult), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },

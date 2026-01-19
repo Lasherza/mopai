@@ -24,6 +24,19 @@ export const AnalysisResults = ({ result }: AnalysisResultsProps) => {
     return "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200";
   };
 
+  const getChangeTypeBadge = (changeType: string) => {
+    switch (changeType) {
+      case "Standard Change":
+        return "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200";
+      case "Work Order":
+        return "bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200";
+      case "CAB Change":
+        return "bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200";
+      default:
+        return "bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200";
+    }
+  };
+
   const exportToPDF = async () => {
     try {
       const { jsPDF } = await import('jspdf');
@@ -80,12 +93,16 @@ export const AnalysisResults = ({ result }: AnalysisResultsProps) => {
       y += lineHeight + 6;
       doc.setFont(undefined, 'normal');
 
-      // Domain & Score
+      // Domain, Change Type & Score
       doc.setFontSize(11);
       doc.setFont(undefined, 'bold');
       ensureSpace(lineHeight);
       doc.text(`Domain: ${result.domain}`, margin, y);
       y += lineHeight;
+      if (result.changeType) {
+        doc.text(`Change Type: ${result.changeType}`, margin, y);
+        y += lineHeight;
+      }
       if (result.system) {
         doc.text(`System: ${result.system}`, margin, y);
         y += lineHeight;
@@ -180,7 +197,17 @@ export const AnalysisResults = ({ result }: AnalysisResultsProps) => {
             <h2 className="text-2xl font-bold text-foreground">
               {result.title || "Analysis Results"}
             </h2>
-            <p className="text-muted-foreground mt-1">Domain: {result.domain}</p>
+            <div className="flex flex-wrap items-center gap-2 mt-2">
+              <span className="text-muted-foreground">Domain: {result.domain}</span>
+              {result.changeType && (
+                <>
+                  <span className="text-muted-foreground">•</span>
+                  <Badge className={getChangeTypeBadge(result.changeType)}>
+                    {result.changeType}
+                  </Badge>
+                </>
+              )}
+            </div>
             {result.benefitOfChange && (
               <p className="text-muted-foreground mt-1">Benefit: {result.benefitOfChange}</p>
             )}

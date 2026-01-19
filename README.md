@@ -89,7 +89,7 @@ npm run dev
 - **UI**: shadcn-ui, Tailwind CSS
 - **State**: TanStack React Query
 - **Backend**: Supabase (database, edge functions)
-- **AI**: Google Gemini 2.5 Flash
+- **AI**: Claude Opus 4 (Anthropic)
 - **Document Processing**: mammoth (DOCX), jspdf (PDF export)
 
 ## How can I deploy this project?

@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
-import { TECHNOLOGY_DOMAINS, TechnologyDomain, AnalysisResponse } from "@/types/analysis";
+import { TECHNOLOGY_DOMAINS, TechnologyDomain, CHANGE_TYPES, ChangeType, AnalysisResponse } from "@/types/analysis";
 import mammoth from "mammoth";
 
 interface UploadSectionProps {
@@ -21,6 +21,7 @@ interface UploadSectionProps {
 export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing, onFileSelect, onClear }: UploadSectionProps) => {
   const [title, setTitle] = useState("");
   const [selectedDomain, setSelectedDomain] = useState<TechnologyDomain | "">("");
+  const [changeType, setChangeType] = useState<ChangeType | "">("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [preChecks, setPreChecks] = useState("");
@@ -63,6 +64,7 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
   const handleClear = () => {
     setTitle("");
     setSelectedDomain("");
+    setChangeType("");
     setSelectedFile(null);
     setPreChecks("");
     setOperationSteps("");
@@ -90,6 +92,15 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
       toast({
         title: "Missing Information",
         description: "Please select a technology domain.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    if (!changeType) {
+      toast({
+        title: "Missing Information",
+        description: "Please select a change type.",
         variant: "destructive",
       });
       return;
@@ -200,6 +211,7 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
         body: {
           documentContent,
           domain: selectedDomain,
+          changeType,
           fileName,
           title: title.trim(),
           benefitOfChange: benefitOfChange.trim(),
@@ -280,6 +292,27 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
               ))}
             </SelectContent>
           </Select>
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="changeType" className="text-base font-semibold">
+            Change Type
+          </Label>
+          <Select value={changeType} onValueChange={(value) => setChangeType(value as ChangeType)}>
+            <SelectTrigger id="changeType" className="w-full">
+              <SelectValue placeholder="Select change type..." />
+            </SelectTrigger>
+            <SelectContent>
+              {CHANGE_TYPES.map((type) => (
+                <SelectItem key={type} value={type}>
+                  {type}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-sm text-muted-foreground">
+            Standard: Basic analysis | Work Order: Moderate scrutiny | CAB: Rigorous analysis
+          </p>
         </div>
 
         <div className="space-y-2">
@@ -439,7 +472,7 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
         <div className="flex gap-3">
           <Button
             onClick={handleAnalyze}
-            disabled={!selectedDomain || !title.trim() || isAnalyzing}
+            disabled={!selectedDomain || !changeType || !title.trim() || isAnalyzing}
             className="flex-1 h-12 text-base font-semibold bg-gradient-to-r from-primary to-secondary hover:opacity-90 transition-opacity shadow-md"
           >
             {isAnalyzing ? (
