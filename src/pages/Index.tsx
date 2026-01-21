@@ -4,19 +4,8 @@ import { UploadSection } from "@/components/UploadSection";
 import { AnalysisResults } from "@/components/AnalysisResults";
 import { AnalysisHistory } from "@/components/AnalysisHistory";
 import { AnalysisResponse } from "@/types/analysis";
-import { supabase } from "@/integrations/supabase/client";
+import { getAnalyses, saveAnalysis, deleteAnalysis, SavedAnalysis } from "@/lib/storage";
 import { useToast } from "@/hooks/use-toast";
-
-interface SavedAnalysis {
-  id: string;
-  title: string;
-  file_name: string;
-  domain: string;
-  system: string;
-  overall_score: number;
-  analysis_data: AnalysisResponse;
-  created_at: string;
-}
 
 const Index = () => {
   const [analysisResult, setAnalysisResult] = useState<AnalysisResponse | null>(null);
@@ -28,42 +17,38 @@ const Index = () => {
     loadAnalyses();
   }, []);
 
-  const loadAnalyses = async () => {
+  const loadAnalyses = () => {
     try {
-      const { data, error } = await supabase
-        .from("mop_analyses")
-        .select("*")
-        .order("created_at", { ascending: false });
-
-      if (error) throw error;
-      setAnalyses(data || []);
+      const data = getAnalyses();
+      setAnalyses(data);
     } catch (error) {
       console.error("Error loading analyses:", error);
     }
   };
 
-  const handleAnalysisComplete = async (result: AnalysisResponse, title: string, fileName: string, system: string) => {
+  const handleAnalysisComplete = (result: AnalysisResponse, title: string, fileName: string, system: string) => {
     // Add title and system to the result for display
     const resultWithTitle = { ...result, title, system };
     setAnalysisResult(resultWithTitle);
 
-    // Save to database
+    // Save to localStorage
     try {
-      const { error } = await supabase
-        .from("mop_analyses")
-        .insert({
-          title,
-          file_name: fileName,
-          domain: result.domain,
-          system,
-          overall_score: result.overallScore,
-          analysis_data: resultWithTitle,
-        });
-
-      if (error) throw error;
+      saveAnalysis({
+        title,
+        file_name: fileName,
+        domain: result.domain,
+        system,
+        overall_score: result.overallScore,
+        analysis_data: resultWithTitle,
+      });
 
       // Reload analyses
-      await loadAnalyses();
+      loadAnalyses();
+
+      toast({
+        title: "Analysis Saved",
+        description: "Analysis has been saved to history.",
+      });
     } catch (error) {
       console.error("Error saving analysis:", error);
       toast({
@@ -82,14 +67,13 @@ const Index = () => {
     }, 100);
   };
 
-  const handleDeleteAnalysis = async (id: string) => {
+  const handleDeleteAnalysis = (id: string) => {
     try {
-      const { error } = await supabase
-        .from("mop_analyses")
-        .delete()
-        .eq("id", id);
+      const deleted = deleteAnalysis(id);
 
-      if (error) throw error;
+      if (!deleted) {
+        throw new Error("Analysis not found");
+      }
 
       toast({
         title: "Analysis Deleted",
@@ -97,7 +81,7 @@ const Index = () => {
       });
 
       // Reload analyses
-      await loadAnalyses();
+      loadAnalyses();
     } catch (error) {
       console.error("Error deleting analysis:", error);
       toast({

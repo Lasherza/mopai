@@ -25,6 +25,7 @@ export interface AnalysisResponse {
   postChecks?: SectionScore;
   riskAssessment: string;
   summary: string;
+  basicSummary: string;
 }
 
 export const TECHNOLOGY_DOMAINS = [

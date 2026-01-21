@@ -286,7 +286,7 @@ export const AnalysisResults = ({ result }: AnalysisResultsProps) => {
               A simplified explanation of what this change aims to achieve (not included in PDF export)
             </p>
             <Textarea
-              value={result.summary}
+              value={result.basicSummary || "No basic summary available."}
               readOnly
               className="min-h-[100px] bg-background/50 text-sm leading-relaxed resize-none cursor-default"
             />

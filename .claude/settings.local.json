@@ -8,7 +8,10 @@
       "Bash(git config:*)",
       "Bash(git commit -m \"$\\(cat <<''EOF''\nRUNNING ON LINUX\n\nCo-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>\nEOF\n\\)\")",
       "Bash(find:*)",
-      "Bash(git commit -m \"$\\(cat <<''EOF''\nAdd Change Type weighted scoring system\n\n- Add Change Type field \\(Standard Change, Work Order, CAB Change\\)\n- Implement weighted scoring: Standard \\(+1.5\\), Work Order \\(neutral\\), CAB \\(-1.5\\)\n- Update edge function with explicit score adjustment instructions\n- Add Change Type display in Analysis Results with color-coded badges\n- Update PDF export to include Change Type\n- Switch AI model from Gemini to Claude Opus 4\n\nCo-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>\nEOF\n\\)\")"
+      "Bash(git commit -m \"$\\(cat <<''EOF''\nAdd Change Type weighted scoring system\n\n- Add Change Type field \\(Standard Change, Work Order, CAB Change\\)\n- Implement weighted scoring: Standard \\(+1.5\\), Work Order \\(neutral\\), CAB \\(-1.5\\)\n- Update edge function with explicit score adjustment instructions\n- Add Change Type display in Analysis Results with color-coded badges\n- Update PDF export to include Change Type\n- Switch AI model from Gemini to Claude Opus 4\n\nCo-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>\nEOF\n\\)\")",
+      "Bash(ls:*)",
+      "Bash(npm run dev:*)",
+      "Bash(git commit -m \"$\\(cat <<''EOF''\nAdd localStorage persistence, basicSummary, and enhanced change type weighting\n\n- Add localStorage utility for saving analysis history \\(fixes Supabase RLS issues\\)\n- Add basicSummary field for layman''s terms explanation of changes\n- Enhance risk assessment with structured categories and severity ratings\n- Strengthen change type differentiation \\(Standard=lenient, Work Order=moderate, CAB=strict\\)\n\nCo-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>\nEOF\n\\)\")"
     ]
   }
 }

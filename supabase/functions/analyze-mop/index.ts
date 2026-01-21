@@ -160,13 +160,13 @@ Consider data platform technologies:
 function getChangeTypeContext(changeType: string): string {
   switch (changeType) {
     case "Standard Change":
-      return `STANDARD CHANGE - LENIENT SCORING MODE
+      return `STANDARD CHANGE - LENIENT SCORING MODE (LEAST SCRUTINY)
 
 ═══════════════════════════════════════════════════════════════════
 ⚡ MANDATORY SCORING ADJUSTMENT: ADD +1.5 to all raw scores (cap at 10)
 ═══════════════════════════════════════════════════════════════════
 
-This is a pre-approved, low-risk Standard Change. Apply GENEROUS scoring:
+This is a pre-approved, low-risk Standard Change. Apply MINIMAL scrutiny:
 
 SCORE CONVERSION TABLE (you MUST apply this):
 - Raw assessment 8.5+ → Final score: 10.0
@@ -182,20 +182,30 @@ SCORING CRITERIA:
 - Accept abbreviated procedures as adequate
 - Do NOT penalize for missing details that aren't safety-critical
 
-RECOMMENDATIONS: Provide only HIGH-LEVEL, brief recommendations
-- Maximum 2-3 recommendations per section
+FINDINGS: Identify ONLY critical issues
+- Maximum 2-3 findings per section
+- Only flag issues that could cause service outage or safety risk
+- DO NOT flag minor documentation gaps or nice-to-haves
+
+RECOMMENDATIONS: Provide MINIMAL, high-level recommendations
+- STRICTLY 2-3 recommendations per section maximum
 - Focus solely on critical safety gaps
 - Skip minor documentation improvements
-- Keep recommendations to 1-2 sentences each`;
+- Keep each recommendation to 1 sentence
+
+RISK ASSESSMENT: Keep it BRIEF
+- 3-5 sentences maximum covering only major risks
+- Do not over-analyze or list minor concerns
+- Focus on what could actually go wrong with this low-risk change`;
 
     case "Work Order":
-      return `WORK ORDER - BALANCED SCORING MODE
+      return `WORK ORDER - BALANCED SCORING MODE (MODERATE SCRUTINY)
 
 ═══════════════════════════════════════════════════════════════════
 ⚡ SCORING ADJUSTMENT: None - use raw scores directly
 ═══════════════════════════════════════════════════════════════════
 
-This is a Work Order requiring moderate scrutiny. Apply NEUTRAL scoring:
+This is a Work Order requiring moderate scrutiny. Apply BALANCED analysis:
 
 SCORE CONVERSION TABLE (no adjustment):
 - Raw assessment 8.0 → Final score: 8.0
@@ -210,19 +220,30 @@ SCORING CRITERIA:
 - Balance risk identification with practicality
 - Standard documentation completeness expected
 
+FINDINGS: Identify significant issues and gaps
+- 3-5 findings per section typical
+- Flag important procedural gaps and unclear steps
+- Include moderate-severity issues, not just critical ones
+
 RECOMMENDATIONS: Provide MODERATE detail
-- 3-5 recommendations per section typical
+- STRICTLY 3-5 recommendations per section
 - Address significant gaps with specific suggestions
-- Include improvement priorities`;
+- Include improvement priorities
+- Each recommendation should be 1-2 sentences
+
+RISK ASSESSMENT: Balanced coverage
+- 1-2 paragraphs covering key risks
+- Identify main failure scenarios and their impacts
+- Don't over-scrutinize but don't ignore important concerns`;
 
     case "CAB Change":
-      return `CAB CHANGE - STRICT SCORING MODE
+      return `CAB CHANGE - STRICT SCORING MODE (MAXIMUM SCRUTINY)
 
 ═══════════════════════════════════════════════════════════════════
 ⚡ MANDATORY SCORING ADJUSTMENT: SUBTRACT -1.5 from all raw scores (floor at 0)
 ═══════════════════════════════════════════════════════════════════
 
-This is a CAB Change requiring rigorous analysis. Apply STRICT scoring:
+This is a CAB Change requiring THE MOST RIGOROUS analysis. Apply MAXIMUM scrutiny:
 
 SCORE CONVERSION TABLE (you MUST apply this):
 - Raw assessment 10.0 → Final score: 8.5
@@ -239,11 +260,26 @@ SCORING CRITERIA:
 - Require explicit verification criteria for every step
 - Expect rollback procedures to be fully detailed and tested
 
+FINDINGS: EXHAUSTIVELY identify ALL issues
+- 5-10 findings per section minimum
+- Flag EVERY issue no matter how minor
+- Include documentation gaps, unclear language, missing verifications
+- Identify potential failure points and edge cases
+- Note any deviation from best practices
+
 RECOMMENDATIONS: Provide COMPREHENSIVE, detailed recommendations
-- 5-10 recommendations per section typical
+- STRICTLY 5-10 detailed recommendations per section
 - Include specific commands, expected outputs, verification steps
 - Be exhaustive - list ALL potential improvements
-- Reference industry standards and best practices`;
+- Reference industry standards and best practices
+- Each recommendation should include actionable steps
+
+RISK ASSESSMENT: COMPREHENSIVE multi-paragraph analysis
+- Cover ALL risk categories: service impact, technical failures, timing, rollback, mitigation gaps
+- For each risk, state LIKELIHOOD (High/Medium/Low) and IMPACT (Critical/Major/Minor)
+- Include specific failure scenarios with affected systems/services
+- Identify what could go wrong at each step
+- This section should be thorough and detailed - multiple paragraphs`;
 
     default:
       return "";
@@ -446,13 +482,14 @@ ${documentContent}`;
                     },
                     required: ["score", "findings", "recommendations"]
                   },
-                  riskAssessment: { type: "string", description: "Comprehensive risk analysis" },
+                  riskAssessment: { type: "string", description: "Provide a DETAILED and SPECIFIC risk assessment that includes: 1) SERVICE IMPACT RISKS - what services/customers could be affected and how severely (e.g., 'Risk: Complete loss of voice services for ~50,000 subscribers if BGP session fails'); 2) TECHNICAL RISKS - specific failure scenarios with the systems/components mentioned (e.g., 'Risk: Database corruption if backup not completed before schema change'); 3) TIMING/WINDOW RISKS - risks related to maintenance window, peak hours, dependencies; 4) ROLLBACK RISKS - what could go wrong during rollback and time to recover; 5) MITIGATION GAPS - specific controls or checks missing from the MOP that increase risk. For each risk identified, state the LIKELIHOOD (High/Medium/Low) and IMPACT (Critical/Major/Minor). Be specific to the actual systems, commands, and procedures in the document - do NOT give generic boilerplate risks." },
                   summary: { type: "string", description: "Executive summary of the analysis" },
+                  basicSummary: { type: "string", description: "A simple, non-technical explanation of what this change aims to achieve. Write this for someone with NO technical background - use everyday language a 'man on the street' would understand, avoid all jargon and acronyms, and explain the purpose and benefit in simple terms. 2-3 sentences maximum. Example good: 'We are updating the system that routes phone calls so it works faster and more reliably.' Example bad: 'Implementing BGP route optimization with ECMP load balancing.'" },
                   benefitOfChange: { type: "string", description: "Stated benefit of the change (if provided by the user)" },
                   system: { type: "string", description: "Specific system/application/device worked on (if provided by the user)" },
                   changeType: { type: "string", description: "The change type that was analyzed (Standard Change, Work Order, or CAB Change)" }
                 },
-                required: ["domain", "overallScore", "preChecks", "operationSteps", "rollbackSteps", "postChecks", "riskAssessment", "summary", "changeType"]
+                required: ["domain", "overallScore", "preChecks", "operationSteps", "rollbackSteps", "postChecks", "riskAssessment", "summary", "basicSummary", "changeType"]
               }
             }
           }
