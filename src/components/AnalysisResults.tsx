@@ -2,9 +2,10 @@ import { Card } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { AlertCircle, CheckCircle2, TrendingUp, Download, FileText } from "lucide-react";
+import { AlertCircle, CheckCircle2, TrendingUp, Download, FileText, ClipboardList, ChevronDown } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
-import { AnalysisResponse } from "@/types/analysis";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { AnalysisResponse, ChangeManagementMetadata } from "@/types/analysis";
 import { toast } from "sonner";
 
 interface AnalysisResultsProps {
@@ -41,148 +42,406 @@ export const AnalysisResults = ({ result }: AnalysisResultsProps) => {
     try {
       const { jsPDF } = await import('jspdf');
       const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+
+      // PDF Layout Constants
       const pageWidth = doc.internal.pageSize.getWidth();
       const pageHeight = doc.internal.pageSize.getHeight();
-      const margin = 40;
-      const maxLineWidth = pageWidth - margin * 2;
-      let y = margin;
-      const lineHeight = 14;
+      const margin = { top: 50, right: 40, bottom: 50, left: 40 };
+      const contentWidth = pageWidth - margin.left - margin.right;
+      let y = margin.top + 20;
 
-      const ensureSpace = (height = lineHeight) => {
-        if (y + height > pageHeight - margin) {
+      // Color System (RGB)
+      const colors = {
+        primary: [18, 150, 179],
+        secondary: [37, 173, 191],
+        scoreHigh: [34, 197, 94],
+        scoreMedium: [234, 179, 8],
+        scoreLow: [239, 68, 68],
+        textDark: [30, 41, 59],
+        textMedium: [71, 85, 105],
+        textLight: [148, 163, 184],
+        bgSection: [241, 245, 249],
+        bgInfo: [219, 234, 254],
+        bgWarning: [254, 243, 199],
+        bgSuccess: [240, 253, 244],
+        borderLight: [226, 232, 240]
+      };
+
+      // Helper: Get score color
+      const getScoreColor = (score: number): number[] => {
+        if (score >= 8) return colors.scoreHigh;
+        if (score >= 6) return colors.scoreMedium;
+        return colors.scoreLow;
+      };
+
+      // Helper: Ensure space for content
+      const ensureSpace = (height: number) => {
+        if (y + height > pageHeight - margin.bottom) {
           doc.addPage();
-          y = margin;
+          y = margin.top + 40;
         }
       };
 
-      const writeTitle = (text: string) => {
-        doc.setFontSize(18);
-        doc.setFont(undefined, 'bold');
-        ensureSpace(24);
-        doc.text(text, pageWidth / 2, y, { align: 'center' });
-        y += 26;
-        doc.setFont(undefined, 'normal');
+      // Helper: Draw progress bar
+      const drawProgressBar = (x: number, yPos: number, width: number, score: number) => {
+        const height = 8;
+        const fillWidth = (width * score) / 10;
+        const color = getScoreColor(score);
+
+        // Background
+        doc.setFillColor(226, 232, 240);
+        doc.rect(x, yPos, width, height, 'F');
+
+        // Fill
+        doc.setFillColor(color[0], color[1], color[2]);
+        doc.rect(x, yPos, fillWidth, height, 'F');
       };
 
-      const writeParagraph = (text: string) => {
-        doc.setFontSize(11);
-        const lines = doc.splitTextToSize(text, maxLineWidth);
-        ensureSpace(lines.length * lineHeight);
-        doc.text(lines, margin, y);
-        y += lines.length * lineHeight + 8;
+      // Helper: Draw info box with colored border
+      const drawInfoBox = (title: string, content: string, bgColor: number[], borderColor: number[], icon: string) => {
+        ensureSpace(60);
+        const boxHeight = Math.min(100, content.length / 3 + 40);
+
+        // Background
+        doc.setFillColor(bgColor[0], bgColor[1], bgColor[2]);
+        doc.rect(margin.left, y, contentWidth, boxHeight, 'F');
+
+        // Left accent border
+        doc.setFillColor(borderColor[0], borderColor[1], borderColor[2]);
+        doc.rect(margin.left, y, 4, boxHeight, 'F');
+
+        // Icon and title
+        doc.setFontSize(14);
+        doc.setFont('helvetica', 'bold');
+        doc.setTextColor(colors.textDark[0], colors.textDark[1], colors.textDark[2]);
+        doc.text(`${icon} ${title}`, margin.left + 15, y + 20);
+
+        // Content
+        doc.setFontSize(10);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(colors.textMedium[0], colors.textMedium[1], colors.textMedium[2]);
+        const lines = doc.splitTextToSize(content, contentWidth - 30);
+        doc.text(lines, margin.left + 15, y + 35);
+
+        y += boxHeight + 15;
       };
 
-      const writeSection = (title: string, content: string) => {
-        doc.setFontSize(12);
-        doc.setFont(undefined, 'bold');
-        ensureSpace(lineHeight + 6);
-        doc.text(title, margin, y);
-        y += lineHeight;
-        doc.setFont(undefined, 'normal');
-        writeParagraph(content || 'No content provided.');
-      };
-
-      // Title
-      writeTitle(result.title || 'MOP Analysis Report');
+      // === TITLE PAGE ===
+      // Main title
+      doc.setFontSize(24);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(colors.textDark[0], colors.textDark[1], colors.textDark[2]);
+      const titleLines = doc.splitTextToSize(result.title || 'MOP Analysis Report', contentWidth);
+      doc.text(titleLines, pageWidth / 2, y, { align: 'center' });
+      y += titleLines.length * 28 + 10;
 
       // Date
+      doc.setFontSize(9);
+      doc.setFont('helvetica', 'italic');
+      doc.setTextColor(colors.textLight[0], colors.textLight[1], colors.textLight[2]);
+      doc.text(
+        new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }),
+        pageWidth / 2,
+        y,
+        { align: 'center' }
+      );
+      y += 20;
+
+      // Colored line (based on score)
+      const scoreColor = getScoreColor(result.overallScore);
+      doc.setDrawColor(scoreColor[0], scoreColor[1], scoreColor[2]);
+      doc.setLineWidth(2);
+      doc.line(margin.left, y, pageWidth - margin.right, y);
+      y += 30;
+
+      // Overall Score Badge (large, centered)
+      const badgeWidth = 100;
+      const badgeHeight = 40;
+      const badgeX = (pageWidth - badgeWidth) / 2;
+      doc.setFillColor(scoreColor[0], scoreColor[1], scoreColor[2]);
+      doc.rect(badgeX, y, badgeWidth, badgeHeight, 'F');
+      doc.setFontSize(20);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(255, 255, 255);
+      doc.text(`${result.overallScore.toFixed(1)}/10`, pageWidth / 2, y + 27, { align: 'center' });
+      y += badgeHeight + 10;
+
+      // "Overall Score" label
       doc.setFontSize(10);
-      doc.setFont(undefined, 'italic');
-      ensureSpace(lineHeight);
-      doc.text(new Date().toLocaleDateString(), margin, y);
-      y += lineHeight + 6;
-      doc.setFont(undefined, 'normal');
+      doc.setTextColor(colors.textMedium[0], colors.textMedium[1], colors.textMedium[2]);
+      doc.text('Overall Score', pageWidth / 2, y, { align: 'center' });
+      y += 30;
 
-      // Domain, Change Type & Score
-      doc.setFontSize(11);
-      doc.setFont(undefined, 'bold');
-      ensureSpace(lineHeight);
-      doc.text(`Domain: ${result.domain}`, margin, y);
-      y += lineHeight;
-      if (result.changeType) {
-        doc.text(`Change Type: ${result.changeType}`, margin, y);
-        y += lineHeight;
-      }
+      // Metadata Box
+      const metaBoxHeight = 80;
+      doc.setFillColor(colors.bgInfo[0], colors.bgInfo[1], colors.bgInfo[2]);
+      doc.setDrawColor(colors.primary[0], colors.primary[1], colors.primary[2]);
+      doc.setLineWidth(1);
+      doc.rect(margin.left + 50, y, contentWidth - 100, metaBoxHeight, 'FD');
+
+      let metaY = y + 20;
+      const metaX = margin.left + 70;
+      doc.setFontSize(10);
+      doc.setFont('helvetica', 'normal');
+
+      // Domain
+      doc.setTextColor(colors.primary[0], colors.primary[1], colors.primary[2]);
+      doc.setFont('helvetica', 'bold');
+      doc.text('●', metaX, metaY);
+      doc.setTextColor(colors.textDark[0], colors.textDark[1], colors.textDark[2]);
+      doc.text('Domain:', metaX + 10, metaY);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(colors.textMedium[0], colors.textMedium[1], colors.textMedium[2]);
+      doc.text(result.domain, metaX + 55, metaY);
+      metaY += 15;
+
+      // System (if exists)
       if (result.system) {
-        doc.text(`System: ${result.system}`, margin, y);
-        y += lineHeight;
+        doc.setTextColor(colors.primary[0], colors.primary[1], colors.primary[2]);
+        doc.setFont('helvetica', 'bold');
+        doc.text('●', metaX, metaY);
+        doc.setTextColor(colors.textDark[0], colors.textDark[1], colors.textDark[2]);
+        doc.text('System:', metaX + 10, metaY);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(colors.textMedium[0], colors.textMedium[1], colors.textMedium[2]);
+        doc.text(result.system, metaX + 55, metaY);
+        metaY += 15;
       }
-      doc.text(`Overall Score: ${result.overallScore.toFixed(1)}/10`, margin, y);
-      y += lineHeight + 8;
-      doc.setFont(undefined, 'normal');
 
-      // Benefit
-      if (result.benefitOfChange) {
-        writeSection('Benefit of Change', result.benefitOfChange);
+      // Change Type (if exists)
+      if (result.changeType) {
+        doc.setTextColor(colors.primary[0], colors.primary[1], colors.primary[2]);
+        doc.setFont('helvetica', 'bold');
+        doc.text('●', metaX, metaY);
+        doc.setTextColor(colors.textDark[0], colors.textDark[1], colors.textDark[2]);
+        doc.text('Change Type:', metaX + 10, metaY);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(colors.textMedium[0], colors.textMedium[1], colors.textMedium[2]);
+        doc.text(result.changeType, metaX + 80, metaY);
       }
+
+      y += metaBoxHeight + 25;
+
+      // Benefit of Change (if exists)
+      if (result.benefitOfChange) {
+        doc.setFontSize(12);
+        doc.setFont('helvetica', 'bold');
+        doc.setTextColor(colors.textDark[0], colors.textDark[1], colors.textDark[2]);
+        doc.text('Benefit of Change', margin.left, y);
+        y += 16;
+
+        doc.setFontSize(10);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(colors.textMedium[0], colors.textMedium[1], colors.textMedium[2]);
+        const benefitLines = doc.splitTextToSize(result.benefitOfChange, contentWidth);
+        doc.text(benefitLines, margin.left, y);
+        y += benefitLines.length * 12 + 20;
+      }
+
+      // === PAGE 2: Executive Content ===
+      doc.addPage();
+      y = margin.top + 40;
 
       // Executive Summary
-      writeSection('Executive Summary', result.summary || 'No summary provided.');
+      ensureSpace(60);
+      doc.setFontSize(14);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(colors.textDark[0], colors.textDark[1], colors.textDark[2]);
+      doc.text('Executive Summary', margin.left, y);
+      y += 18;
 
-      // Risk Assessment
-      writeSection('Risk Assessment', result.riskAssessment || 'No risk assessment provided.');
-
-      // Sections array
-      const sections = [
-        { title: 'Pre-Checks', data: result.preChecks },
-        { title: 'Operation Steps', data: result.operationSteps },
-        { title: 'Rollback Steps', data: result.rollbackSteps },
-      ];
-      if (result.postChecks) sections.push({ title: 'Post Checks', data: result.postChecks });
-
-      sections.forEach((section) => {
-        doc.setFontSize(12);
-        doc.setFont(undefined, 'bold');
-        ensureSpace(lineHeight);
-        doc.text(`${section.title} — Score: ${section.data.score.toFixed(1)}/10`, margin, y);
-        y += lineHeight;
-        doc.setFont(undefined, 'normal');
-
-        // Findings
-        doc.setFont(undefined, 'bold');
-        doc.text('Findings:', margin, y);
-        doc.setFont(undefined, 'normal');
-        y += lineHeight;
-        if (section.data.findings && section.data.findings.length > 0) {
-          section.data.findings.forEach((f) => {
-            const lines = doc.splitTextToSize(`• ${f}`, maxLineWidth - 12);
-            ensureSpace(lines.length * lineHeight);
-            doc.text(lines, margin + 10, y);
-            y += lines.length * lineHeight;
-          });
-        } else {
-          writeParagraph('No findings.');
-        }
-
-        // Recommendations
-        doc.setFont(undefined, 'bold');
-        doc.text('Recommendations:', margin, y);
-        doc.setFont(undefined, 'normal');
-        y += lineHeight;
-        if (section.data.recommendations && section.data.recommendations.length > 0) {
-          section.data.recommendations.forEach((r) => {
-            const lines = doc.splitTextToSize(`→ ${r}`, maxLineWidth - 12);
-            ensureSpace(lines.length * lineHeight);
-            doc.text(lines, margin + 10, y);
-            y += lines.length * lineHeight;
-          });
-        } else {
-          writeParagraph('No recommendations.');
-        }
-
-        y += 8;
+      doc.setFontSize(10);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(colors.textMedium[0], colors.textMedium[1], colors.textMedium[2]);
+      const summaryLines = doc.splitTextToSize(result.summary || 'No summary provided.', contentWidth);
+      summaryLines.forEach((line: string) => {
+        ensureSpace(14);
+        doc.text(line, margin.left, y);
+        y += 12;
       });
 
-      // Footer
-      ensureSpace(lineHeight * 2);
-      doc.setFontSize(9);
-      doc.setFont(undefined, 'italic');
-      doc.text(`Generated by MOP Analysis Agent • ${new Date().toLocaleString()}`, margin, pageHeight - margin);
+      y += 25;
 
-      const filename = `MOP_Analysis_${result.domain}_${new Date().toISOString().split('T')[0]}.pdf`;
+      // Risk Assessment
+      ensureSpace(60);
+      doc.setFontSize(14);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(colors.textDark[0], colors.textDark[1], colors.textDark[2]);
+      doc.text('Risk Assessment', margin.left, y);
+      y += 18;
+
+      doc.setFontSize(10);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(colors.textMedium[0], colors.textMedium[1], colors.textMedium[2]);
+      const riskLines = doc.splitTextToSize(result.riskAssessment || 'No risk assessment provided.', contentWidth);
+      riskLines.forEach((line: string) => {
+        ensureSpace(14);
+        doc.text(line, margin.left, y);
+        y += 12;
+      });
+
+      // Add spacing before analysis sections
+      y += 35;
+
+      // === ANALYSIS SECTIONS ===
+      const sections = [
+        { title: 'PRE-CHECKS', data: result.preChecks },
+        { title: 'OPERATION STEPS', data: result.operationSteps },
+        { title: 'ROLLBACK STEPS', data: result.rollbackSteps },
+      ];
+      if (result.postChecks) sections.push({ title: 'POST CHECKS', data: result.postChecks });
+
+      sections.forEach((section) => {
+        ensureSpace(150);
+
+        // Section header with background
+        const sectionColor = getScoreColor(section.data.score);
+        doc.setFillColor(colors.bgSection[0], colors.bgSection[1], colors.bgSection[2]);
+        doc.setDrawColor(colors.primary[0], colors.primary[1], colors.primary[2]);
+        doc.setLineWidth(1);
+        doc.rect(margin.left, y, contentWidth, 35, 'FD');
+
+        // Section title
+        doc.setFontSize(14);
+        doc.setFont('helvetica', 'bold');
+        doc.setTextColor(colors.primary[0], colors.primary[1], colors.primary[2]);
+        doc.text(section.title, margin.left + 15, y + 15);
+
+        // Score
+        doc.setTextColor(sectionColor[0], sectionColor[1], sectionColor[2]);
+        doc.text(`${section.data.score.toFixed(1)}/10`, pageWidth - margin.right - 15, y + 15, { align: 'right' });
+
+        // Progress bar
+        drawProgressBar(margin.left + 15, y + 22, contentWidth - 30, section.data.score);
+
+        y += 50;
+
+        // Findings
+        if (section.data.findings && section.data.findings.length > 0) {
+          doc.setFontSize(11);
+          doc.setFont('helvetica', 'bold');
+          doc.setTextColor(colors.textDark[0], colors.textDark[1], colors.textDark[2]);
+          doc.text('Findings', margin.left + 15, y);
+          y += 14;
+
+          doc.setFontSize(10);
+          doc.setFont('helvetica', 'normal');
+          section.data.findings.forEach((finding) => {
+            ensureSpace(20);
+
+            // Bullet (standard bullet point)
+            doc.setTextColor(colors.primary[0], colors.primary[1], colors.primary[2]);
+            doc.text('•', margin.left + 20, y);
+
+            // Finding text
+            doc.setTextColor(colors.textMedium[0], colors.textMedium[1], colors.textMedium[2]);
+            const lines = doc.splitTextToSize(finding, contentWidth - 50);
+            doc.text(lines, margin.left + 30, y);
+            y += lines.length * 12 + 6;
+          });
+        }
+
+        y += 18;
+
+        // Recommendations
+        if (section.data.recommendations && section.data.recommendations.length > 0) {
+          doc.setFontSize(11);
+          doc.setFont('helvetica', 'bold');
+          doc.setTextColor(colors.scoreHigh[0], colors.scoreHigh[1], colors.scoreHigh[2]);
+          doc.text('Recommendations', margin.left + 15, y);
+          y += 14;
+
+          doc.setFontSize(10);
+          doc.setFont('helvetica', 'normal');
+          section.data.recommendations.forEach((rec) => {
+            ensureSpace(20);
+
+            // Bullet (standard bullet point)
+            doc.setTextColor(colors.scoreHigh[0], colors.scoreHigh[1], colors.scoreHigh[2]);
+            doc.text('•', margin.left + 20, y);
+
+            // Recommendation text
+            doc.setTextColor(colors.textMedium[0], colors.textMedium[1], colors.textMedium[2]);
+            const lines = doc.splitTextToSize(rec, contentWidth - 50);
+            doc.text(lines, margin.left + 30, y);
+            y += lines.length * 12 + 6;
+          });
+        }
+
+        y += 20;
+      });
+
+      // === ADD HEADERS AND FOOTERS TO ALL PAGES ===
+      const totalPages = doc.internal.getNumberOfPages();
+
+      for (let i = 1; i <= totalPages; i++) {
+        doc.setPage(i);
+
+        // Header (skip on first page)
+        if (i > 1) {
+          const headerY = 25;
+
+          // Shield icon simulation
+          doc.setFillColor(colors.primary[0], colors.primary[1], colors.primary[2]);
+          doc.rect(margin.left, headerY - 8, 15, 15, 'F');
+          doc.setFontSize(10);
+          doc.setFont('helvetica', 'bold');
+          doc.setTextColor(255, 255, 255);
+          doc.text('◆', margin.left + 7.5, headerY + 2, { align: 'center' });
+
+          // MOP Analyzer text
+          doc.setTextColor(colors.textDark[0], colors.textDark[1], colors.textDark[2]);
+          doc.setFontSize(11);
+          doc.text('MOP Analyzer', margin.left + 20, headerY);
+
+          // Page number
+          doc.setFontSize(9);
+          doc.setTextColor(colors.textLight[0], colors.textLight[1], colors.textLight[2]);
+          doc.text(`Page ${i} of ${totalPages}`, pageWidth - margin.right, headerY, { align: 'right' });
+
+          // Bottom border
+          doc.setDrawColor(colors.primary[0], colors.primary[1], colors.primary[2]);
+          doc.setLineWidth(2);
+          doc.line(margin.left, headerY + 10, pageWidth - margin.right, headerY + 10);
+        }
+
+        // Footer (all pages)
+        const footerY = pageHeight - 25;
+
+        // Top border
+        doc.setDrawColor(colors.borderLight[0], colors.borderLight[1], colors.borderLight[2]);
+        doc.setLineWidth(0.5);
+        doc.line(margin.left, footerY - 5, pageWidth - margin.right, footerY - 5);
+
+        doc.setFontSize(8);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(colors.textLight[0], colors.textLight[1], colors.textLight[2]);
+
+        // Left: Timestamp
+        doc.text(
+          new Date().toLocaleString('en-US', {
+            year: 'numeric',
+            month: 'short',
+            day: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit'
+          }),
+          margin.left,
+          footerY
+        );
+
+        // Center: Branding
+        doc.text('ITIL 4 Change Enablement | Telco Operations', pageWidth / 2, footerY, { align: 'center' });
+
+        // Right: Generator
+        doc.text('Generated by MOP Analysis Agent', pageWidth - margin.right, footerY, { align: 'right' });
+      }
+
+      // Save PDF
+      const filename = `MOP_Analysis_${result.domain.replace(/\s+/g, '_')}_${new Date().toISOString().split('T')[0]}.pdf`;
       doc.save(filename);
 
-      toast.success('PDF report exported successfully!');
+      toast.success('Professional PDF report exported successfully!');
     } catch (error) {
       console.error('PDF export error:', error);
       toast.error('Failed to export PDF');
@@ -227,6 +486,10 @@ export const AnalysisResults = ({ result }: AnalysisResultsProps) => {
         </div>
 
         <div className="space-y-6">
+          {result.changeManagement && Object.keys(result.changeManagement).length > 0 && (
+            <ChangeManagementDisplay metadata={result.changeManagement} />
+          )}
+
           <div className="p-4 rounded-lg bg-muted/30 border border-border/50">
             <h3 className="font-semibold mb-2 flex items-center gap-2">
               <TrendingUp className="h-5 w-5 text-primary" />
@@ -348,5 +611,57 @@ const SectionCard = ({ title, score, findings, recommendations, getScoreColor }:
         </div>
       </div>
     </Card>
+  );
+};
+
+const MetadataField = ({ label, value }: { label: string; value?: string | number }) => {
+  if (value === undefined || value === null || value === "") return null;
+  return (
+    <div>
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="text-sm font-medium">{String(value)}</p>
+    </div>
+  );
+};
+
+const ChangeManagementDisplay = ({ metadata }: { metadata: ChangeManagementMetadata }) => {
+  return (
+    <Collapsible>
+      <CollapsibleTrigger className="w-full">
+        <div className="p-4 rounded-lg bg-muted/30 border border-border/50 flex items-center justify-between cursor-pointer hover:bg-muted/50 transition-colors">
+          <h3 className="font-semibold flex items-center gap-2">
+            <ClipboardList className="h-5 w-5 text-primary" />
+            Change Management Details
+          </h3>
+          <ChevronDown className="h-4 w-4 text-muted-foreground" />
+        </div>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 p-4 border border-t-0 border-border/50 rounded-b-lg">
+          <MetadataField label="Change Status" value={metadata.changeStatus} />
+          <MetadataField label="CM Category" value={metadata.cmCategory} />
+          <MetadataField label="Change Implemented By" value={metadata.implementedBy} />
+          <MetadataField label="Standard Change List" value={metadata.standardChangeItem} />
+          <MetadataField label="Urgency" value={metadata.urgency} />
+          <MetadataField label="Urgency Reason" value={metadata.urgencyReason} />
+
+          <MetadataField label="Start Date" value={metadata.startDate} />
+          <MetadataField label="Start Time" value={metadata.startTime} />
+          <MetadataField label="End Date" value={metadata.endDate} />
+          <MetadataField label="End Time" value={metadata.endTime} />
+          <MetadataField label="Service Affecting" value={metadata.serviceAffecting?.join(", ")} />
+          <MetadataField label="Other Impact" value={metadata.otherImpact?.join(", ")} />
+          <MetadataField label="Impact Description" value={metadata.impactDescription} />
+          <MetadataField label="Impact Duration (min)" value={metadata.impactDurationMinutes} />
+          <MetadataField label="Regions Affected" value={metadata.regionsAffected} />
+          <MetadataField label="3rd Party Ref" value={metadata.thirdPartyRef} />
+          <MetadataField label="Impacts Roaming Subscribers" value={metadata.impactsRoamingSubscribers} />
+          <MetadataField label="Tested in Pre-Prod" value={metadata.testedInPreProd} />
+          <MetadataField label="Passed QA" value={metadata.passedQA} />
+          <MetadataField label="Requires API Change" value={metadata.requiresAPIChange} />
+          <MetadataField label="Dev Tech Category" value={metadata.devTechCategory} />
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 };

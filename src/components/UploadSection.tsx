@@ -1,5 +1,5 @@
 import { useState, useCallback } from "react";
-import { Upload, FileText, Loader2 } from "lucide-react";
+import { Upload, FileText, Loader2, ClipboardEdit, Settings2, LayoutList, FolderUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -7,7 +7,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
-import { TECHNOLOGY_DOMAINS, TechnologyDomain, CHANGE_TYPES, ChangeType, AnalysisResponse } from "@/types/analysis";
+import { CHANGE_TYPES, ChangeType, AnalysisResponse, ChangeManagementMetadata, CHANGE_STATUSES, CM_CATEGORIES, IMPLEMENTERS, STANDARD_CHANGE_LIST_OPTIONS, ChangeStatus, CMCategory, Implementer, StandardChangeItem } from "@/types/analysis";
+import { ChangeManagementFields } from "@/components/ChangeManagementFields";
 import mammoth from "mammoth";
 
 interface UploadSectionProps {
@@ -20,7 +21,6 @@ interface UploadSectionProps {
 
 export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing, onFileSelect, onClear }: UploadSectionProps) => {
   const [title, setTitle] = useState("");
-  const [selectedDomain, setSelectedDomain] = useState<TechnologyDomain | "">("");
   const [changeType, setChangeType] = useState<ChangeType | "">("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -30,6 +30,15 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
   const [postChecks, setPostChecks] = useState("");
   const [benefitOfChange, setBenefitOfChange] = useState("");
   const [systemWorkedOn, setSystemWorkedOn] = useState("");
+  const [changeManagement, setChangeManagement] = useState<ChangeManagementMetadata>({
+    changeStatus: "New",
+    urgency: "Low",
+    serviceAffecting: ["None"],
+    otherImpact: ["None"],
+    impactDescription: "No Impact",
+    impactsRoamingSubscribers: "No",
+    testedInPreProd: "No",
+  });
   const { toast } = useToast();
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
@@ -63,7 +72,6 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
 
   const handleClear = () => {
     setTitle("");
-    setSelectedDomain("");
     setChangeType("");
     setSelectedFile(null);
     setPreChecks("");
@@ -72,12 +80,21 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
     setPostChecks("");
     setBenefitOfChange("");
     setSystemWorkedOn("");
+    setChangeManagement({
+      changeStatus: "New",
+      urgency: "Low",
+      serviceAffecting: ["None"],
+      otherImpact: ["None"],
+      impactDescription: "No Impact",
+      impactsRoamingSubscribers: "No",
+      testedInPreProd: "No",
+    });
     onClear?.();
   };
 
   const handleAnalyze = async () => {
     const hasFileUploaded = !!selectedFile;
-    const hasTextPasted = preChecks.trim() || operationSteps.trim() || rollbackSteps.trim() || postChecks.trim() || benefitOfChange.trim();
+    const hasTextPasted = preChecks.trim() || operationSteps.trim() || rollbackSteps.trim() || postChecks.trim();
 
     if (!title.trim()) {
       toast({
@@ -88,31 +105,51 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
       return;
     }
 
-    if (!selectedDomain) {
+    if (!changeManagement.cmCategory) {
       toast({
         title: "Missing Information",
-        description: "Please select a technology domain.",
+        description: "Please select a CM Category.",
         variant: "destructive",
       });
       return;
     }
 
-    if (!changeType) {
+    if (!benefitOfChange.trim()) {
       toast({
         title: "Missing Information",
-        description: "Please select a change type.",
+        description: "Please describe the benefit of this change.",
         variant: "destructive",
       });
       return;
     }
 
-    if (!hasFileUploaded && !hasTextPasted) {
-      toast({
-        title: "Missing Information",
-        description: "Please either upload a MOP document or paste text into the sections below.",
-        variant: "destructive",
-      });
-      return;
+    if (!hasFileUploaded) {
+      if (!changeType) {
+        toast({
+          title: "Missing Information",
+          description: "Please select a change type.",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      if (!systemWorkedOn.trim()) {
+        toast({
+          title: "Missing Information",
+          description: "Please specify the system / application / device worked on.",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      if (!hasTextPasted) {
+        toast({
+          title: "Missing Information",
+          description: "Please either upload a MOP document or paste text into the sections below.",
+          variant: "destructive",
+        });
+        return;
+      }
     }
 
     if (hasFileUploaded && hasTextPasted) {
@@ -200,20 +237,20 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
       }
 
       // Call the edge function
-      console.log("Calling analyze-mop edge function...", { 
-        domain: selectedDomain, 
+      console.log("Calling analyze-mop edge function...", {
+        domain: changeManagement.cmCategory,
+        changeType: changeType || "Standard Change",
         fileName,
         contentLength: documentContent.length,
         benefit: benefitOfChange.trim()
       });
-      
+
       const { data, error } = await supabase.functions.invoke("analyze-mop", {
         body: {
           documentContent,
-          domain: selectedDomain,
-          changeType,
+          domain: changeManagement.cmCategory,
+          changeType: changeType || "Standard Change",
           fileName,
-          title: title.trim(),
           benefitOfChange: benefitOfChange.trim(),
           systemWorkedOn: systemWorkedOn.trim(),
         },
@@ -230,7 +267,8 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
         throw new Error("No analysis data received from the server");
       }
 
-      onAnalysisComplete(data, title.trim(), fileName, systemWorkedOn.trim());
+      const enrichedData = { ...data, changeManagement };
+      onAnalysisComplete(enrichedData, title.trim(), fileName, systemWorkedOn.trim());
       
       toast({
         title: "Analysis Complete",
@@ -261,188 +299,293 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
   };
 
   return (
-    <Card className="p-6 md:p-8 shadow-lg border-border/50 animate-in fade-in slide-in-from-bottom-6 duration-700 delay-300">
-      <div className="space-y-6">
-        <div className="space-y-2">
-          <Label htmlFor="title" className="text-base font-semibold">
-            Title of Change
-          </Label>
-          <Textarea
-            id="title"
-            placeholder="Enter the title of this change..."
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            className="min-h-[60px] resize-y"
-          />
-        </div>
+    <Card className="p-6 md:p-8 shadow-lg border-border/50 animate-in fade-in slide-in-from-bottom-6 duration-700 delay-300 overflow-hidden">
+      <div className="space-y-8">
 
-        <div className="space-y-2">
-          <Label htmlFor="domain" className="text-base font-semibold">
-            Technology Domain
-          </Label>
-          <Select value={selectedDomain} onValueChange={(value) => setSelectedDomain(value as TechnologyDomain)}>
-            <SelectTrigger id="domain" className="w-full">
-              <SelectValue placeholder="Select your technology domain..." />
-            </SelectTrigger>
-            <SelectContent>
-              {TECHNOLOGY_DOMAINS.map((domain) => (
-                <SelectItem key={domain} value={domain}>
-                  {domain}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="changeType" className="text-base font-semibold">
-            Change Type
-          </Label>
-          <Select value={changeType} onValueChange={(value) => setChangeType(value as ChangeType)}>
-            <SelectTrigger id="changeType" className="w-full">
-              <SelectValue placeholder="Select change type..." />
-            </SelectTrigger>
-            <SelectContent>
-              {CHANGE_TYPES.map((type) => (
-                <SelectItem key={type} value={type}>
-                  {type}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <p className="text-sm text-muted-foreground">
-            Standard: Basic analysis | Work Order: Moderate scrutiny | CAB: Rigorous analysis
-          </p>
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="benefit" className="text-base font-semibold">
-            Benefit of Change
-          </Label>
-          <Textarea
-            id="benefit"
-            placeholder="Describe the expected benefit (e.g., performance improvement, cost reduction, compliance)..."
-            value={benefitOfChange}
-            onChange={(e) => setBenefitOfChange(e.target.value)}
-            className="min-h-[80px] resize-y"
-          />
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="system" className="text-base font-semibold">
-            System / Application / Device worked on
-          </Label>
-          <Textarea
-            id="system"
-            placeholder="Specify the specific system, application, or device this change affects (e.g., Router R1, Billing System, Database Server)..."
-            value={systemWorkedOn}
-            onChange={(e) => setSystemWorkedOn(e.target.value)}
-            className="min-h-[60px] resize-y"
-          />
-        </div>
-
-        <div className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="pre-checks" className="text-base font-semibold">
-              Pre-Checks
-            </Label>
-            <Textarea
-              id="pre-checks"
-              placeholder="Paste pre-checks content here..."
-              value={preChecks}
-              onChange={(e) => setPreChecks(e.target.value)}
-              className="min-h-[100px] resize-y"
-              disabled={!!selectedFile}
-            />
+        {/* ── Section 1: Change Overview ── */}
+        <div className="form-section">
+          <div className="form-section-header">
+            <div className="form-section-icon bg-primary/10 text-primary">
+              <ClipboardEdit className="h-4 w-4" />
+            </div>
+            <span className="form-section-title">Change Overview</span>
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="operation-steps" className="text-base font-semibold">
-              Operation Steps
+            <Label htmlFor="title" className="text-sm font-medium">
+              Title of Change
             </Label>
             <Textarea
-              id="operation-steps"
-              placeholder="Paste operation steps content here..."
-              value={operationSteps}
-              onChange={(e) => setOperationSteps(e.target.value)}
-              className="min-h-[100px] resize-y"
-              disabled={!!selectedFile}
+              id="title"
+              placeholder="Enter the title of this change..."
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="min-h-[60px] resize-y bg-background/60 focus:bg-background transition-colors"
             />
           </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="rollback-steps" className="text-base font-semibold">
-              Rollback Steps
-            </Label>
-            <Textarea
-              id="rollback-steps"
-              placeholder="Paste rollback steps content here..."
-              value={rollbackSteps}
-              onChange={(e) => setRollbackSteps(e.target.value)}
-              className="min-h-[100px] resize-y"
-              disabled={!!selectedFile}
-            />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="changeType" className="text-sm font-medium">
+                Change Type
+              </Label>
+              <Select value={changeType} onValueChange={(value) => setChangeType(value as ChangeType)}>
+                <SelectTrigger id="changeType" className="w-full bg-background/60">
+                  <SelectValue placeholder="Select change type..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {CHANGE_TYPES.map((type) => (
+                    <SelectItem key={type} value={type}>
+                      {type}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Standard: Basic | Work Order: Moderate | CAB: Rigorous
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="changeStatus" className="text-sm font-medium">
+                Change Status
+              </Label>
+              <Select
+                value={changeManagement.changeStatus || ""}
+                onValueChange={(v) => setChangeManagement({ ...changeManagement, changeStatus: v as ChangeStatus })}
+              >
+                <SelectTrigger id="changeStatus" className="w-full bg-background/60">
+                  <SelectValue placeholder="Select status..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {CHANGE_STATUSES.map((s) => (
+                    <SelectItem key={s} value={s}>{s}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="post-checks" className="text-base font-semibold">
-              Post Checks
+            <Label htmlFor="benefit" className="text-sm font-medium">
+              Benefit of Change
             </Label>
             <Textarea
-              id="post-checks"
-              placeholder="Paste post checks content here..."
-              value={postChecks}
-              onChange={(e) => setPostChecks(e.target.value)}
-              className="min-h-[100px] resize-y"
-              disabled={!!selectedFile}
+              id="benefit"
+              placeholder="Describe the expected benefit (e.g., performance improvement, cost reduction, compliance)..."
+              value={benefitOfChange}
+              onChange={(e) => setBenefitOfChange(e.target.value)}
+              className="min-h-[80px] resize-y bg-background/60 focus:bg-background transition-colors"
             />
           </div>
         </div>
 
-        <div className="relative py-4">
-          <div className="absolute inset-0 flex items-center">
-            <span className="w-full border-t border-border" />
+        {/* ── Section 2: Classification & Assignment ── */}
+        <div className="form-section">
+          <div className="form-section-header">
+            <div className="form-section-icon bg-secondary/10 text-secondary">
+              <Settings2 className="h-4 w-4" />
+            </div>
+            <span className="form-section-title">Classification & Assignment</span>
           </div>
-          <div className="relative flex justify-center text-xs uppercase">
-            <span className="bg-card px-2 text-muted-foreground">Or upload a document</span>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="system" className="text-sm font-medium">
+                System / Application / Device
+              </Label>
+              <Textarea
+                id="system"
+                placeholder="e.g., Router R1, Billing System, Database Server..."
+                value={systemWorkedOn}
+                onChange={(e) => setSystemWorkedOn(e.target.value)}
+                className="min-h-[60px] resize-y bg-background/60 focus:bg-background transition-colors"
+              />
+            </div>
+
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="cmCategory" className="text-sm font-medium">
+                  CM Category
+                </Label>
+                <Select
+                  value={changeManagement.cmCategory || ""}
+                  onValueChange={(v) => setChangeManagement({ ...changeManagement, cmCategory: v as CMCategory })}
+                >
+                  <SelectTrigger id="cmCategory" className="w-full bg-background/60">
+                    <SelectValue placeholder="Select category..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CM_CATEGORIES.map((c) => (
+                      <SelectItem key={c} value={c}>{c}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="implementedBy" className="text-sm font-medium">
+                  Change Implemented By
+                </Label>
+                <Select
+                  value={changeManagement.implementedBy || ""}
+                  onValueChange={(v) => setChangeManagement({ ...changeManagement, implementedBy: v as Implementer })}
+                >
+                  <SelectTrigger id="implementedBy" className="w-full bg-background/60">
+                    <SelectValue placeholder="Select implementer..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {IMPLEMENTERS.map((i) => (
+                      <SelectItem key={i} value={i}>{i}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          </div>
+
+          {changeType === "Standard Change" && (
+            <div className="space-y-2">
+              <Label htmlFor="standardChangeItem" className="text-sm font-medium">
+                Standard Change List
+              </Label>
+              <Select
+                value={changeManagement.standardChangeItem || ""}
+                onValueChange={(v) => setChangeManagement({ ...changeManagement, standardChangeItem: v as StandardChangeItem })}
+              >
+                <SelectTrigger id="standardChangeItem" className="w-full bg-background/60">
+                  <SelectValue placeholder="Select standard change..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {STANDARD_CHANGE_LIST_OPTIONS.map((s) => (
+                    <SelectItem key={s} value={s}>{s}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+        </div>
+
+        {/* ── Section 3: Change Management Details (Accordion) ── */}
+        <ChangeManagementFields
+          metadata={changeManagement}
+          onChange={setChangeManagement}
+          disabled={isAnalyzing}
+        />
+
+        {/* ── Section 4: MOP Content ── */}
+        <div className="form-section">
+          <div className="form-section-header">
+            <div className="form-section-icon bg-primary/10 text-primary">
+              <LayoutList className="h-4 w-4" />
+            </div>
+            <span className="form-section-title">MOP Content</span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="pre-checks" className="text-sm font-medium">
+                Pre-Checks
+              </Label>
+              <Textarea
+                id="pre-checks"
+                placeholder="Paste pre-checks content here..."
+                value={preChecks}
+                onChange={(e) => setPreChecks(e.target.value)}
+                className="min-h-[100px] resize-y bg-background/60 focus:bg-background transition-colors"
+                disabled={!!selectedFile}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="operation-steps" className="text-sm font-medium">
+                Operation Steps
+              </Label>
+              <Textarea
+                id="operation-steps"
+                placeholder="Paste operation steps content here..."
+                value={operationSteps}
+                onChange={(e) => setOperationSteps(e.target.value)}
+                className="min-h-[100px] resize-y bg-background/60 focus:bg-background transition-colors"
+                disabled={!!selectedFile}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="rollback-steps" className="text-sm font-medium">
+                Rollback Steps
+              </Label>
+              <Textarea
+                id="rollback-steps"
+                placeholder="Paste rollback steps content here..."
+                value={rollbackSteps}
+                onChange={(e) => setRollbackSteps(e.target.value)}
+                className="min-h-[100px] resize-y bg-background/60 focus:bg-background transition-colors"
+                disabled={!!selectedFile}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="post-checks" className="text-sm font-medium">
+                Post Checks
+              </Label>
+              <Textarea
+                id="post-checks"
+                placeholder="Paste post checks content here..."
+                value={postChecks}
+                onChange={(e) => setPostChecks(e.target.value)}
+                className="min-h-[100px] resize-y bg-background/60 focus:bg-background transition-colors"
+                disabled={!!selectedFile}
+              />
+            </div>
           </div>
         </div>
 
-        <div className="space-y-2">
-          <Label className="text-base font-semibold">MOP Document</Label>
+        {/* ── Section 5: Document Upload ── */}
+        <div className="form-section">
+          <div className="form-section-header">
+            <div className="form-section-icon bg-accent/10 text-accent">
+              <FolderUp className="h-4 w-4" />
+            </div>
+            <span className="form-section-title">Or Upload a Document</span>
+          </div>
+
           <div
-            className={`border-2 border-dashed rounded-lg p-8 text-center transition-all duration-200 ${
+            className={`border-2 border-dashed rounded-xl p-8 text-center transition-all duration-300 cursor-pointer ${
               isDragging
-                ? "border-primary bg-primary/5 scale-[1.02]"
-                : "border-border hover:border-primary/50 hover:bg-muted/50"
-            } ${(preChecks || operationSteps || rollbackSteps || postChecks) ? "opacity-50" : ""}`}
+                ? "border-primary bg-primary/5 scale-[1.01] shadow-inner"
+                : "border-border/70 hover:border-primary/40 hover:bg-muted/30"
+            } ${(preChecks || operationSteps || rollbackSteps || postChecks) ? "opacity-40 pointer-events-none" : ""}`}
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
+            onClick={() => document.getElementById("file-upload")?.click()}
           >
             {selectedFile ? (
-              <div className="flex items-center justify-center gap-3 text-foreground">
-                <FileText className="h-8 w-8 text-primary" />
+              <div className="flex items-center justify-center gap-4 text-foreground">
+                <div className="h-12 w-12 rounded-xl bg-primary/10 flex items-center justify-center">
+                  <FileText className="h-6 w-6 text-primary" />
+                </div>
                 <div className="text-left">
-                  <p className="font-medium">{selectedFile.name}</p>
-                  <p className="text-sm text-muted-foreground">
-                    {(selectedFile.size / 1024).toFixed(2)} KB
+                  <p className="font-semibold text-sm">{selectedFile.name}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {(selectedFile.size / 1024).toFixed(2)} KB — Click to change
                   </p>
                 </div>
               </div>
             ) : (
-              <div className="space-y-4">
+              <div className="space-y-3">
                 <div className="flex justify-center">
-                  <div className="h-16 w-16 rounded-full bg-primary/10 flex items-center justify-center">
-                    <Upload className="h-8 w-8 text-primary" />
+                  <div className="h-14 w-14 rounded-2xl bg-gradient-to-br from-primary/10 to-secondary/10 flex items-center justify-center">
+                    <Upload className="h-7 w-7 text-primary" />
                   </div>
                 </div>
                 <div>
-                  <p className="text-foreground font-medium">
+                  <p className="text-foreground font-medium text-sm">
                     Drag and drop your MOP document here
                   </p>
-                <p className="text-sm text-muted-foreground mt-1">
-                    or click to browse (DOCX, TXT, MD, CSV, RTF)
+                  <p className="text-xs text-muted-foreground mt-1">
+                    or click to browse — DOCX, TXT, MD, CSV, RTF
                   </p>
                 </div>
               </div>
@@ -456,24 +599,14 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
               disabled={!!(preChecks || operationSteps || rollbackSteps || postChecks)}
             />
           </div>
-          <label htmlFor="file-upload">
-            <Button
-              type="button"
-              variant="outline"
-              className="w-full mt-2"
-              onClick={() => document.getElementById("file-upload")?.click()}
-              disabled={!!(preChecks || operationSteps || rollbackSteps || postChecks)}
-            >
-              {selectedFile ? "Change File" : "Browse Files"}
-            </Button>
-          </label>
         </div>
 
-        <div className="flex gap-3">
+        {/* ── Action Buttons ── */}
+        <div className="flex gap-3 pt-2">
           <Button
             onClick={handleAnalyze}
-            disabled={!selectedDomain || !changeType || !title.trim() || isAnalyzing}
-            className="flex-1 h-12 text-base font-semibold bg-gradient-to-r from-primary to-secondary hover:opacity-90 transition-opacity shadow-md"
+            disabled={!title.trim() || !changeManagement.cmCategory || !benefitOfChange.trim() || (!selectedFile && (!changeType || !systemWorkedOn.trim())) || isAnalyzing}
+            className="flex-1 h-12 text-sm font-semibold bg-gradient-to-r from-primary to-secondary hover:opacity-90 transition-all shadow-md hover:shadow-lg rounded-xl"
           >
             {isAnalyzing ? (
               <>
@@ -488,7 +621,7 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
             onClick={handleClear}
             disabled={isAnalyzing}
             variant="outline"
-            className="h-12 px-6 text-base font-semibold"
+            className="h-12 px-6 text-sm font-semibold rounded-xl hover:bg-muted/50 transition-colors"
           >
             Clear
           </Button>

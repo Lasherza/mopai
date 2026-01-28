@@ -26,18 +26,178 @@ export interface AnalysisResponse {
   riskAssessment: string;
   summary: string;
   basicSummary: string;
+  changeManagement?: ChangeManagementMetadata;
 }
 
-export const TECHNOLOGY_DOMAINS = [
-  "IPCORE",
-  "Packet Core",
-  "Billing and Revenue - Charging/Revenue Management",
+// Change Management dropdown options
+
+export const CHANGE_STATUSES = [
+  "New",
+  "Submitted",
+  "Approved",
+  "Rejected",
+  "In Progress",
+  "Completed",
+  "Cancelled"
+] as const;
+export type ChangeStatus = typeof CHANGE_STATUSES[number];
+
+export const CM_CATEGORIES = [
   "Radio Network",
   "Transmission Network",
-  "DevOps and Systems (OSS and BSS)",
-  "IT",
+  "IP Core",
+  "Packet Core",
+  "Core Security",
+  "Software Engineering",
+  "Billing and Revenue",
+  "Systems and IT",
+  "Data Engineering",
   "Cyber Security",
-  "Data Engineering"
+  "Digital Advertising"
 ] as const;
+export type CMCategory = typeof CM_CATEGORIES[number];
 
-export type TechnologyDomain = typeof TECHNOLOGY_DOMAINS[number];
+export const IMPLEMENTERS = [
+  "rain",
+  "Huawei",
+  "Nokia",
+  "Tauspace",
+  "DFA",
+  "Liquid Telecoms",
+  "WIOCC",
+  "Vodacom",
+  "FrogFoot",
+  "Fefelethu",
+  "ZTE",
+  "LB Networks / OcularIP",
+  "Unison",
+  "iMobility",
+  "Exomi",
+  "FirstDMT"
+] as const;
+export type Implementer = typeof IMPLEMENTERS[number];
+
+export const URGENCY_LEVELS = [
+  "Low",
+  "Medium",
+  "High",
+  "Emergency"
+] as const;
+export type UrgencyLevel = typeof URGENCY_LEVELS[number];
+
+export const SERVICE_AFFECTING_OPTIONS = [
+  "4G",
+  "5G",
+  "Voice",
+  "Data",
+  "Other",
+  "None"
+] as const;
+export type ServiceAffecting = typeof SERVICE_AFFECTING_OPTIONS[number];
+
+export const OTHER_IMPACT_OPTIONS = [
+  "None",
+  "Monitoring - Alarms / Network alarms (Non Service Affecting)",
+  "Apigee / API",
+  "DNS",
+  "OSS - Grafana",
+  "OSS - ORB",
+  "OSS - U2020",
+  "OSS - NetAct",
+  "OSS - Nexus",
+  "OSS - NCE",
+  "OSS - OcularIP",
+  "OSS - Snowflake",
+  "OSS - RICA Portal",
+  "IT - Outlook",
+  "IT - Wifi",
+  "IT - Printing",
+  "IT - VPN / Cloudflare",
+  "IT - Sage / Pastel",
+  "SE - rain Website",
+  "SE - askrain",
+  "SE - rainMaker",
+  "SE - rainGO",
+  "SE - rainTalk",
+  "SE - GitHub",
+  "SE - GitLab Pipelines",
+  "SE - n8n",
+  "SE - AWS / DMS",
+  "Unison",
+  "Tx - CSR",
+  "Tx - Agg Link",
+  "Tx - ATN",
+  "Tx - OcularIP",
+  "Billing - Axiom",
+  "SF Middleware",
+  "Station",
+  "Logistics",
+  "Monitoring - DSS Camera Feed (Impacting)"
+] as const;
+export type OtherImpactOption = typeof OTHER_IMPACT_OPTIONS[number];
+
+export const IMPACT_DESCRIPTIONS = [
+  "No Impact",
+  "Degraded Service",
+  "Partial Outage",
+  "Full Outage",
+  "Intermittent Issues",
+  "Performance Degradation"
+] as const;
+export type ImpactDescription = typeof IMPACT_DESCRIPTIONS[number];
+
+export const YES_NO_OPTIONS = ["Yes", "No"] as const;
+export type YesNo = typeof YES_NO_OPTIONS[number];
+
+export const STANDARD_CHANGE_LIST_OPTIONS = [
+  "SC-001: Routine Patch Application",
+  "SC-002: Configuration Backup",
+  "SC-003: Certificate Renewal",
+  "SC-004: Log Rotation",
+  "SC-005: Scheduled Restart",
+  "SC-006: Capacity Threshold Adjustment",
+  "SC-007: Monitoring Alert Update",
+  "SC-008: User Access Modification",
+  "SC-009: DNS Record Update",
+  "SC-010: Firewall Rule Update",
+  "N/A"
+] as const;
+export type StandardChangeItem = typeof STANDARD_CHANGE_LIST_OPTIONS[number];
+
+export const DEV_TECH_CATEGORIES = [
+  "Frontend",
+  "Backend",
+  "Database",
+  "Infrastructure",
+  "API",
+  "Mobile",
+  "DevOps/CI-CD",
+  "Security",
+  "Data/Analytics",
+  "Other"
+] as const;
+export type DevTechCategory = typeof DEV_TECH_CATEGORIES[number];
+
+export interface ChangeManagementMetadata {
+  changeStatus?: ChangeStatus;
+  cmCategory?: CMCategory;
+  implementedBy?: Implementer;
+  standardChangeItem?: StandardChangeItem;
+  urgency?: UrgencyLevel;
+  urgencyReason?: string;
+  startDate?: string;
+  startTime?: string;
+  endDate?: string;
+  endTime?: string;
+  serviceAffecting?: ServiceAffecting[];
+  otherImpact?: OtherImpactOption[];
+  impactDescription?: ImpactDescription;
+  impactDurationMinutes?: number;
+  regionsAffected?: string;
+  thirdPartyRef?: string;
+  impactsRoamingSubscribers?: YesNo;
+  testedInPreProd?: YesNo;
+  passedQA?: YesNo;
+  requiresAPIChange?: YesNo;
+  devTechCategory?: DevTechCategory;
+}
