@@ -5,13 +5,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { SlidersHorizontal } from "lucide-react";
 import {
   ChangeManagementMetadata,
-  UrgencyLevel,
   ServiceAffecting,
   OtherImpactOption,
   ImpactDescription,
   YesNo,
   DevTechCategory,
-  URGENCY_LEVELS,
   SERVICE_AFFECTING_OPTIONS,
   OTHER_IMPACT_OPTIONS,
   IMPACT_DESCRIPTIONS,
@@ -30,7 +28,6 @@ export const ChangeManagementFields = ({ metadata, onChange, disabled }: ChangeM
     onChange({ ...metadata, ...partial });
   };
 
-  const showUrgencyReason = metadata.urgency === "High" || metadata.urgency === "Emergency";
   const hasServiceImpact = (metadata.serviceAffecting || []).some((s) => s !== "None");
 
   return (
@@ -43,39 +40,6 @@ export const ChangeManagementFields = ({ metadata, onChange, disabled }: ChangeM
       </div>
 
       <div className="space-y-6">
-        {/* Scheduling & Urgency */}
-        <div>
-          <h4 className="text-sm font-medium text-muted-foreground mb-3">Scheduling & Urgency</h4>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="urgency" className="text-sm">Urgency</Label>
-              <Select
-                value={metadata.urgency || ""}
-                onValueChange={(v) => update({ urgency: v as UrgencyLevel })}
-                disabled={disabled}
-              >
-                <SelectTrigger id="urgency"><SelectValue placeholder="Select urgency..." /></SelectTrigger>
-                <SelectContent>
-                  {URGENCY_LEVELS.map((u) => <SelectItem key={u} value={u}>{u}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-
-            {showUrgencyReason && (
-              <div className="space-y-2">
-                <Label htmlFor="urgencyReason" className="text-sm">If High Urgency / Emergency - Why?</Label>
-                <Input
-                  id="urgencyReason"
-                  placeholder="Explain the urgency..."
-                  value={metadata.urgencyReason || ""}
-                  onChange={(e) => update({ urgencyReason: e.target.value })}
-                  disabled={disabled}
-                />
-              </div>
-            )}
-          </div>
-        </div>
-
         {/* Impact Assessment */}
         <div>
           <h4 className="text-sm font-medium text-muted-foreground mb-3">Impact Assessment</h4>

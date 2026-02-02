@@ -142,11 +142,12 @@ export type OtherImpactOption = typeof OTHER_IMPACT_OPTIONS[number];
 
 export const IMPACT_DESCRIPTIONS = [
   "No Impact",
-  "Degraded Service",
-  "Partial Outage",
-  "Full Outage",
-  "Intermittent Issues",
-  "Performance Degradation"
+  "Site Down",
+  "Users Disconnected",
+  "Site Reset",
+  "Degradation in Service",
+  "Alarms / Informational",
+  "Application Unavailable / Reset / Restart"
 ] as const;
 export type ImpactDescription = typeof IMPACT_DESCRIPTIONS[number];
 

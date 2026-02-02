@@ -29,6 +29,12 @@ export const AnalysisResults = ({ result }: AnalysisResultsProps) => {
 
   const meetsScoreThreshold = result.overallScore >= FREESCOUT_MIN_SCORE;
 
+  // Reset ticket submission state when the analysis result changes
+  useEffect(() => {
+    setTicketSubmitted(false);
+    setSubmitterEmail("");
+  }, [result]);
+
   // Auto-show the below-threshold dialog when analysis results load with a failing score
   useEffect(() => {
     if (!meetsScoreThreshold) {
@@ -531,7 +537,7 @@ export const AnalysisResults = ({ result }: AnalysisResultsProps) => {
               <p className="text-muted-foreground mt-1">System: {result.system}</p>
             )}
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3 flex-shrink-0">
             <Badge className={`text-2xl px-4 py-2 ${getScoreBadge(result.overallScore)}`}>
               {result.overallScore.toFixed(1)}/10
             </Badge>

@@ -1,5 +1,5 @@
 import { useState, useCallback } from "react";
-import { Upload, FileText, Loader2, ClipboardEdit, Settings2, LayoutList, FolderUp } from "lucide-react";
+import { Upload, FileText, Loader2, ClipboardEdit, Settings2, LayoutList, FolderUp, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -8,8 +8,17 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
-import { CHANGE_TYPES, ChangeType, AnalysisResponse, ChangeManagementMetadata, CHANGE_STATUSES, CM_CATEGORIES, IMPLEMENTERS, STANDARD_CHANGE_LIST_OPTIONS, ChangeStatus, CMCategory, Implementer, StandardChangeItem } from "@/types/analysis";
+import { CHANGE_TYPES, ChangeType, AnalysisResponse, ChangeManagementMetadata, CHANGE_STATUSES, CM_CATEGORIES, IMPLEMENTERS, STANDARD_CHANGE_LIST_OPTIONS, ChangeStatus, CMCategory, Implementer, StandardChangeItem, UrgencyLevel, URGENCY_LEVELS } from "@/types/analysis";
 import { ChangeManagementFields } from "@/components/ChangeManagementFields";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogFooter,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogAction,
+} from "@/components/ui/alert-dialog";
 import mammoth from "mammoth";
 
 interface UploadSectionProps {
@@ -41,6 +50,8 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
     impactsRoamingSubscribers: "No",
     testedInPreProd: "No",
   });
+  const [schedulingRuleOpen, setSchedulingRuleOpen] = useState(false);
+  const [schedulingRuleMessage, setSchedulingRuleMessage] = useState("");
   const { toast } = useToast();
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
@@ -144,6 +155,53 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
         variant: "destructive",
       });
       return;
+    }
+
+    // Scheduling rule: Low/Medium urgency tickets must have a start date/time at least 24 hours from now
+    if (
+      (changeManagement.urgency === "Low" || changeManagement.urgency === "Medium") &&
+      changeManagement.startDate &&
+      changeManagement.startTime
+    ) {
+      const scheduledStart = new Date(`${changeManagement.startDate}T${changeManagement.startTime}`);
+      const now = new Date();
+      const twentyFourHoursFromNow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+
+      if (scheduledStart < twentyFourHoursFromNow) {
+        const formattedMinStart = twentyFourHoursFromNow.toLocaleString(undefined, {
+          dateStyle: "medium",
+          timeStyle: "short",
+        });
+        setSchedulingRuleMessage(
+          `Scheduling Rule Violation: Changes with "${changeManagement.urgency}" urgency cannot be scheduled within 24 hours of the current time. ` +
+          `Your selected start date/time is too soon.\n\n` +
+          `Please select a start date/time after ${formattedMinStart}, or change the urgency level to "High" or "Emergency" if this change is time-critical.`
+        );
+        setSchedulingRuleOpen(true);
+        return;
+      }
+    }
+
+    // Scheduling rule: End date/time must not be before start date/time
+    if (
+      changeManagement.startDate &&
+      changeManagement.startTime &&
+      changeManagement.endDate &&
+      changeManagement.endTime
+    ) {
+      const scheduledStart = new Date(`${changeManagement.startDate}T${changeManagement.startTime}`);
+      const scheduledEnd = new Date(`${changeManagement.endDate}T${changeManagement.endTime}`);
+
+      if (scheduledEnd <= scheduledStart) {
+        setSchedulingRuleMessage(
+          `Scheduling Rule Violation: The End Date/Time cannot be before or equal to the Start Date/Time.\n\n` +
+          `Start: ${scheduledStart.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}\n` +
+          `End: ${scheduledEnd.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}\n\n` +
+          `Please correct the End Date/Time so that it falls after the Start Date/Time.`
+        );
+        setSchedulingRuleOpen(true);
+        return;
+      }
     }
 
     // Set defaults for conditionally hidden fields
@@ -310,6 +368,7 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
   };
 
   return (
+    <>
     <Card className="p-6 md:p-8 shadow-lg border-border/50 animate-in fade-in slide-in-from-bottom-6 duration-700 delay-300 overflow-hidden">
       <div className="space-y-8">
 
@@ -333,6 +392,53 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
               onChange={(e) => setTitle(e.target.value)}
               className="min-h-[60px] resize-y bg-background/60 focus:bg-background transition-colors"
             />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="benefit" className="text-sm font-medium">
+              Benefit of Change
+            </Label>
+            <Textarea
+              id="benefit"
+              placeholder="Describe the expected benefit (e.g., performance improvement, cost reduction, compliance)..."
+              value={benefitOfChange}
+              onChange={(e) => setBenefitOfChange(e.target.value)}
+              className="min-h-[80px] resize-y bg-background/60 focus:bg-background transition-colors"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="urgency" className="text-sm font-medium">Urgency</Label>
+              <Select
+                value={changeManagement.urgency || ""}
+                onValueChange={(v) => setChangeManagement({ ...changeManagement, urgency: v as UrgencyLevel })}
+                disabled={isAnalyzing}
+              >
+                <SelectTrigger id="urgency" className="w-full bg-background/60">
+                  <SelectValue placeholder="Select urgency..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {URGENCY_LEVELS.map((u) => (
+                    <SelectItem key={u} value={u}>{u}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {(changeManagement.urgency === "High" || changeManagement.urgency === "Emergency") && (
+              <div className="space-y-2">
+                <Label htmlFor="urgencyReason" className="text-sm font-medium">If High Urgency / Emergency - Why?</Label>
+                <Input
+                  id="urgencyReason"
+                  placeholder="Explain the urgency..."
+                  value={changeManagement.urgencyReason || ""}
+                  onChange={(e) => setChangeManagement({ ...changeManagement, urgencyReason: e.target.value })}
+                  className="bg-background/60"
+                  disabled={isAnalyzing}
+                />
+              </div>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -394,19 +500,6 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
                 </SelectContent>
               </Select>
             </div>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="benefit" className="text-sm font-medium">
-              Benefit of Change
-            </Label>
-            <Textarea
-              id="benefit"
-              placeholder="Describe the expected benefit (e.g., performance improvement, cost reduction, compliance)..."
-              value={benefitOfChange}
-              onChange={(e) => setBenefitOfChange(e.target.value)}
-              className="min-h-[80px] resize-y bg-background/60 focus:bg-background transition-colors"
-            />
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -480,7 +573,7 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="system" className="text-sm font-medium">
-                System / Application / Device
+                Name / Model of System or Application being worked on?
               </Label>
               <Textarea
                 id="system"
@@ -697,5 +790,25 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
         </div>
       </div>
     </Card>
+
+    <AlertDialog open={schedulingRuleOpen} onOpenChange={setSchedulingRuleOpen}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle className="flex items-center gap-2 text-destructive">
+            <AlertTriangle className="h-5 w-5" />
+            Scheduling Rule Violation
+          </AlertDialogTitle>
+          <AlertDialogDescription className="whitespace-pre-line text-sm">
+            {schedulingRuleMessage}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogAction onClick={() => setSchedulingRuleOpen(false)}>
+            Understood
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+    </>
   );
 };

@@ -31,6 +31,11 @@ const Index = () => {
     const resultWithTitle = { ...result, title, system };
     setAnalysisResult(resultWithTitle);
 
+    // Scroll to results after render
+    setTimeout(() => {
+      document.getElementById('analysis-results')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 150);
+
     // Save to localStorage
     try {
       saveAnalysis({

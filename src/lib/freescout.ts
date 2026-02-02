@@ -152,13 +152,8 @@ const IMPACT_DESCRIPTION_IDS: Record<string, number> = {
   "Users Disconnected": 3,
   "Site Reset": 4,
   "Degradation in Service": 5,
-  "Degraded Service": 5,
   "Alarms / Informational": 6,
   "Application Unavailable / Reset / Restart": 7,
-  "Partial Outage": 3,
-  "Full Outage": 2,
-  "Intermittent Issues": 5,
-  "Performance Degradation": 5,
 };
 
 const YES_NO_IDS: Record<string, number> = {
@@ -368,39 +363,86 @@ export function buildTicketFromAnalysis(
 ): FreeScoutConversationPayload {
   const subject = `[MOP] ${analysis.title || analysis.domain} – Score ${analysis.overallScore}/10`;
 
-  // Build a human-readable body from the analysis
-  const bodyLines: string[] = [
-    `**MOP Analysis Result**`,
-    ``,
-    `**Domain:** ${analysis.domain}`,
-    `**System:** ${analysis.system || "N/A"}`,
-    `**Change Type:** ${analysis.changeType || "N/A"}`,
-    `**Overall Score:** ${analysis.overallScore}/10`,
-    ``,
-    `**Pre-Checks:** ${analysis.preChecks.score}/10`,
-    `**Operation Steps:** ${analysis.operationSteps.score}/10`,
-    `**Rollback Steps:** ${analysis.rollbackSteps.score}/10`,
-    `**Post-Checks:** ${analysis.postChecks?.score ?? "N/A"}/10`,
-    ``,
-    `**Risk Assessment:**`,
-    analysis.riskAssessment,
-    ``,
-    `**Summary:**`,
-    analysis.summary,
-  ];
+  // Helper to get a colour for score badges
+  const scoreColor = (score: number) => {
+    if (score >= 8) return "#16a34a";  // green
+    if (score >= 5) return "#d97706";  // amber
+    return "#dc2626";                  // red
+  };
 
+  // Helper to build an HTML table for a scored section
+  const formatSectionHtml = (
+    name: string,
+    section: { score: number; findings: string[]; recommendations: string[] } | undefined,
+  ): string => {
+    if (!section) return `<p><b>${name}:</b> N/A</p>`;
+
+    const findingsRows = (section.findings?.length)
+      ? section.findings.map((f) =>
+          `<tr><td style="padding:4px 8px;border:1px solid #e5e7eb;">${f}</td></tr>`
+        ).join("")
+      : `<tr><td style="padding:4px 8px;border:1px solid #e5e7eb;color:#9ca3af;">No findings</td></tr>`;
+
+    const recommendationsRows = (section.recommendations?.length)
+      ? section.recommendations.map((r) =>
+          `<tr><td style="padding:4px 8px;border:1px solid #e5e7eb;">${r}</td></tr>`
+        ).join("")
+      : `<tr><td style="padding:4px 8px;border:1px solid #e5e7eb;color:#9ca3af;">No recommendations</td></tr>`;
+
+    return [
+      `<h3 style="margin:16px 0 8px;">${name}: <span style="display:inline-block;padding:2px 8px;border-radius:4px;color:#fff;background:${scoreColor(section.score)};">${section.score}/10</span></h3>`,
+      `<table style="width:100%;border-collapse:collapse;margin-bottom:8px;">`,
+      `<thead><tr><th style="text-align:left;padding:6px 8px;background:#f3f4f6;border:1px solid #e5e7eb;font-weight:bold;">Findings</th></tr></thead>`,
+      `<tbody>${findingsRows}</tbody>`,
+      `</table>`,
+      `<table style="width:100%;border-collapse:collapse;margin-bottom:16px;">`,
+      `<thead><tr><th style="text-align:left;padding:6px 8px;background:#fef3c7;border:1px solid #e5e7eb;font-weight:bold;">Recommendations</th></tr></thead>`,
+      `<tbody>${recommendationsRows}</tbody>`,
+      `</table>`,
+    ].join("");
+  };
+
+  // Build scheduling details
+  const schedulingLines: string[] = [];
   if (changeManagement.startDate) {
-    bodyLines.push(``, `**Scheduled Start:** ${changeManagement.startDate} ${changeManagement.startTime || ""}`);
+    schedulingLines.push(`<b>Scheduled Start:</b> ${changeManagement.startDate} ${changeManagement.startTime || ""}`);
   }
   if (changeManagement.endDate) {
-    bodyLines.push(`**Scheduled End:** ${changeManagement.endDate} ${changeManagement.endTime || ""}`);
+    schedulingLines.push(`<b>Scheduled End:</b> ${changeManagement.endDate} ${changeManagement.endTime || ""}`);
   }
   if (changeManagement.urgency) {
-    bodyLines.push(`**Urgency:** ${changeManagement.urgency}`);
+    schedulingLines.push(`<b>Urgency:</b> ${changeManagement.urgency}`);
   }
   if (changeManagement.regionsAffected) {
-    bodyLines.push(`**Regions Affected:** ${changeManagement.regionsAffected}`);
+    schedulingLines.push(`<b>Regions Affected:</b> ${changeManagement.regionsAffected}`);
   }
+
+  // Build the full HTML body
+  const bodyLines: string[] = [
+    `<h2 style="margin:0 0 12px;">MOP Analysis Result</h2>`,
+    `<table style="border-collapse:collapse;margin-bottom:12px;">`,
+    `<tr><td style="padding:4px 12px 4px 0;"><b>Domain:</b></td><td>${analysis.domain}</td></tr>`,
+    `<tr><td style="padding:4px 12px 4px 0;"><b>System:</b></td><td>${analysis.system || "N/A"}</td></tr>`,
+    `<tr><td style="padding:4px 12px 4px 0;"><b>Change Type:</b></td><td>${analysis.changeType || "N/A"}</td></tr>`,
+    `<tr><td style="padding:4px 12px 4px 0;"><b>Overall Score:</b></td><td><span style="display:inline-block;padding:2px 10px;border-radius:4px;color:#fff;background:${scoreColor(analysis.overallScore)};font-weight:bold;">${analysis.overallScore}/10</span></td></tr>`,
+    `</table>`,
+    `<hr style="border:none;border-top:1px solid #e5e7eb;margin:16px 0;">`,
+    formatSectionHtml("Pre-Checks", analysis.preChecks),
+    formatSectionHtml("Operation Steps", analysis.operationSteps),
+    formatSectionHtml("Rollback Steps", analysis.rollbackSteps),
+    formatSectionHtml("Post-Checks", analysis.postChecks),
+    `<hr style="border:none;border-top:1px solid #e5e7eb;margin:16px 0;">`,
+    `<h3 style="margin:16px 0 8px;">Risk Assessment</h3>`,
+    `<div style="padding:10px 12px;background:#fef2f2;border-left:4px solid #dc2626;border-radius:4px;margin-bottom:16px;">${analysis.riskAssessment}</div>`,
+    `<hr style="border:none;border-top:1px solid #e5e7eb;margin:16px 0;">`,
+    `<h3 style="margin:16px 0 8px;">Summary</h3>`,
+    `<p>${analysis.summary}</p>`,
+    ...(schedulingLines.length ? [
+      `<hr style="border:none;border-top:1px solid #e5e7eb;margin:16px 0;">`,
+      `<h3 style="margin:16px 0 8px;">Scheduling Details</h3>`,
+      `<p>${schedulingLines.join("<br>")}</p>`,
+    ] : []),
+  ];
 
   // Build custom fields array with correct FreeScout field IDs and dropdown numeric IDs
   const customFields: FreeScoutCustomField[] = [];
@@ -458,6 +500,10 @@ export function buildTicketFromAnalysis(
 
   // Field 38: Service Affecting (dropdown – needs numeric ID)
   // Use first entry from the array if available
+  const isNoneServiceAffecting = !changeManagement.serviceAffecting
+    || changeManagement.serviceAffecting.length === 0
+    || (changeManagement.serviceAffecting.length === 1 && changeManagement.serviceAffecting[0] === "None");
+
   if (changeManagement.serviceAffecting && changeManagement.serviceAffecting.length > 0) {
     const saId = lookupDropdownId(SERVICE_AFFECTING_IDS, changeManagement.serviceAffecting[0]);
     if (saId !== undefined) {
@@ -466,11 +512,14 @@ export function buildTicketFromAnalysis(
   }
 
   // Field 95: Other Impact (multiselectdropdown – needs comma-separated numeric IDs)
-  if (changeManagement.otherImpact && changeManagement.otherImpact.length > 0) {
+  // When Service Affecting is "None", force Other Impact to "None" (ID 25)
+  if (isNoneServiceAffecting) {
+    pushField(customFields, FS_FIELD.OTHER_IMPACT, "25"); // None
+  } else if (changeManagement.otherImpact && changeManagement.otherImpact.length > 0) {
     const impactIds = changeManagement.otherImpact
       .map(v => lookupDropdownId(OTHER_IMPACT_IDS, v))
       .filter((id): id is number => id !== undefined);
-    pushField(customFields, FS_FIELD.OTHER_IMPACT, impactIds.length > 0 ? impactIds.join(",") : "25"); // 25 = None
+    pushField(customFields, FS_FIELD.OTHER_IMPACT, impactIds.length > 0 ? impactIds.join(",") : "25");
   } else {
     pushField(customFields, FS_FIELD.OTHER_IMPACT, "25"); // Default: None
   }
@@ -485,7 +534,8 @@ export function buildTicketFromAnalysis(
   }
 
   // Field 47: Impact Duration in minutes (number)
-  pushField(customFields, FS_FIELD.IMPACT_DURATION_MINS, changeManagement.impactDurationMinutes ?? 0);
+  // When Service Affecting is "None", force duration to 0
+  pushField(customFields, FS_FIELD.IMPACT_DURATION_MINS, isNoneServiceAffecting ? 0 : (changeManagement.impactDurationMinutes ?? 0));
 
   // Field 50: Regions Affected (singleline)
   pushField(customFields, FS_FIELD.REGIONS_AFFECTED, changeManagement.regionsAffected || "N/A");
@@ -545,7 +595,7 @@ export function buildTicketFromAnalysis(
     },
     threads: [
       {
-        text: bodyLines.join("\n"),
+        text: bodyLines.join(""),
         type: "customer",
         customer: {
           email: customerEmail,
