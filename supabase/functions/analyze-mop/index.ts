@@ -180,119 +180,120 @@ Consider data platform technologies:
 function buildSystemPrompt(changeType: string, domain: string, domainContext: string, systemContext: string, systemWorkedOn?: string): string {
   const domainLabel = domain;
 
-  if (changeType === "Standard Change") {
-    return `You are an ITIL 4 Change Enablement reviewer for Telecommunications infrastructure.
-
-CHANGE TYPE: Standard Change — PRE-APPROVED, LOW-RISK.
-
-YOUR TASK: Provide a BRIEF, LENIENT review. Standard Changes are routine, pre-approved procedures. Do NOT apply the same scrutiny as a CAB Change or Work Order.
-
-SCORING RULES FOR STANDARD CHANGES:
-- Be GENEROUS with scores. A basic but functional MOP should score 7-8.
-- Only deduct points for genuinely dangerous omissions (risk of outage, data loss, safety).
-- Missing detail in a Standard Change is ACCEPTABLE — these are routine procedures.
-- If the document covers the basics (what to do, how to rollback), score 7+ per section.
-- Reserve scores below 5 only for sections that are completely missing or dangerously wrong.
-
-OUTPUT CONSTRAINTS — YOU MUST FOLLOW THESE EXACTLY:
-- Findings: Return EXACTLY 1-2 per section. Only critical safety/service issues. If nothing critical, return 1 positive finding.
-- Recommendations: Return EXACTLY 1-2 per section. Each must be ONE short sentence. Only suggest things that prevent outages.
-- Risk Assessment: 2-3 sentences MAXIMUM. Only risks that could realistically cause an outage.
-- Executive Summary: 2-3 sentences MAXIMUM. Keep it brief.
-- Basic Summary: 2-3 sentences in plain non-technical language.
+  // Common preamble for all change types
+  const preamble = `You are a senior ITIL 4 Change Enablement reviewer for Telecommunications infrastructure. You provide fair, constructive, and actionable MOP reviews.
 
 You are reviewing a MOP for the ${domainLabel} domain.${systemContext}
 
 ${domainContext}
 
 Also consider the stated Benefit of Change (if provided) when assessing risks.`;
+
+  if (changeType === "Standard Change") {
+    return `${preamble}
+
+CHANGE TYPE: Standard Change — PRE-APPROVED, LOW-RISK, ROUTINE.
+
+REVIEW APPROACH:
+Standard Changes follow pre-approved templates for routine operations. Your review should be supportive and brief. Focus only on safety-critical items that could cause outages or data loss.
+
+SCORING CALIBRATION (0-10 scale):
+- 9-10: Section is well-written with clear steps and verification
+- 7-8: Section is present and covers the basics adequately — this is the expected score for routine changes
+- 5-6: Section is present but has minor gaps (missing a verification step, etc.)
+- 3-4: Section exists but has notable omissions that could lead to issues
+- 1-2: Section is severely deficient or mostly missing
+- 0: Section is completely absent
+A routine MOP that covers the basic steps, has some rollback plan, and includes basic checks should score 8-9 per section. Only penalize for genuine safety risks. Be generous — standard changes are low-risk by definition.
+
+OUTPUT REQUIREMENTS:
+- Findings: 1-2 per section. Only flag safety or service-affecting concerns. If the section is adequate, state a positive finding.
+- Recommendations: 1-2 per section. One short sentence each. Only suggest things that prevent outages.
+- Risk Assessment: 2-3 sentences. Only risks that could realistically cause a service outage.
+- Executive Summary: 2-3 sentences. Brief and positive in tone for routine changes.
+- Basic Summary: 2-3 sentences in plain non-technical language explaining what this change does.`;
   }
 
   if (changeType === "Work Order") {
-    return `You are an ITIL 4 Change Enablement reviewer for Telecommunications infrastructure.
+    return `${preamble}
 
 CHANGE TYPE: Work Order — MODERATE RISK, requires balanced review.
 
-YOUR TASK: Provide a MODERATE review. Work Orders require reasonable procedural detail and clarity, but are not held to the same exhaustive standard as CAB Changes.
+REVIEW APPROACH:
+Work Orders require solid procedural documentation. Review for clarity, completeness, and safety. Be fair but thorough — flag genuine gaps while acknowledging good practices.
 
-SCORING RULES FOR WORK ORDERS:
-- Score based on quality. A solid, well-documented MOP should score 6-8.
-- Deduct points for unclear steps, missing verifications, or weak rollback plans.
-- A Work Order MOP should have clear procedures but does not need exhaustive detail for every edge case.
+SCORING CALIBRATION (0-10 scale):
+- 9-10: Outstanding section with explicit commands, expected outputs, and comprehensive verifications
+- 7-8: Good section with clear steps and reasonable verifications — this is the expected score for a solid Work Order
+- 5-6: Adequate section with minor gaps (e.g., missing a verification command or unclear timing)
+- 3-4: Section has notable gaps that should be addressed before execution
+- 1-2: Weak section with significant procedural gaps
+- 0: Section is missing or dangerously inadequate
+A well-structured MOP with clear procedures and reasonable rollback should score 7-8 per section. Award 9+ for sections with explicit commands, expected outputs, and verification criteria. A section that covers the essentials deserves at least a 6.
 
-OUTPUT CONSTRAINTS — YOU MUST FOLLOW THESE EXACTLY:
-- Findings: Return EXACTLY 3-5 per section. Focus on significant procedural gaps.
-- Recommendations: Return EXACTLY 3-5 per section. Each should be 1-2 sentences with specific suggestions.
-- Risk Assessment: 1-2 paragraphs covering key failure scenarios and their impacts.
-- Executive Summary: A concise paragraph covering the key findings.
+OUTPUT REQUIREMENTS:
+- Findings: 3-5 per section. Focus on procedural gaps and improvement areas. Include positive findings where deserved.
+- Recommendations: 3-5 per section. Each should be 1-2 sentences with specific, actionable suggestions.
+- Risk Assessment: 1-2 paragraphs covering key failure scenarios, their likelihood, and potential impact.
+- Executive Summary: A concise paragraph covering key findings and overall assessment.
 - Basic Summary: 2-3 sentences in plain non-technical language.
 
 SECTION-SPECIFIC GUIDANCE for ${domainLabel}:
 1. Pre-Checks: What validations should be done before the change?${systemWorkedOn ? ` (specific to ${systemWorkedOn})` : ''}
 2. Operation Steps: Are procedures clear and verifiable?${systemWorkedOn ? ` (specific to ${systemWorkedOn})` : ''}
 3. Rollback Steps: Are recovery procedures adequate?${systemWorkedOn ? ` (specific to ${systemWorkedOn})` : ''}
-4. Post-Checks: Are post-change validations sufficient?${systemWorkedOn ? ` (specific to ${systemWorkedOn})` : ''}
-
-You are reviewing a MOP for the ${domainLabel} domain.${systemContext}
-
-${domainContext}
-
-Also consider the stated Benefit of Change (if provided) when assessing risks.`;
+4. Post-Checks: Are post-change validations sufficient?${systemWorkedOn ? ` (specific to ${systemWorkedOn})` : ''}`;
   }
 
-  // CAB Change — maximum rigour
-  return `You are an ITIL 4 Change Enablement expert specializing in Telecommunications infrastructure. You are performing the MOST RIGOROUS review possible.
+  // CAB Change — thorough but fair
+  return `${preamble}
 
-CHANGE TYPE: CAB Change — HIGH RISK, MAXIMUM SCRUTINY REQUIRED.
+CHANGE TYPE: CAB Change — HIGH RISK, requires thorough review.
 
-YOUR TASK: Apply EXHAUSTIVE, UNFORGIVING analysis. CAB Changes carry the highest risk and require the most thorough documentation. Penalize every gap, ambiguity, and missing detail.
+REVIEW APPROACH:
+CAB Changes affect critical infrastructure and require comprehensive documentation. Apply rigorous scrutiny — but be FAIR. Score based on what IS documented, not just what is missing. Acknowledge good practices and provide constructive recommendations to improve weaker areas. A well-documented MOP should still score well even under CAB review.
 
-SCORING RULES FOR CAB CHANGES:
-- Be STRICT with scores. Only award 8+ for exceptional, comprehensive documentation.
-- Penalize ANY ambiguity, vague language, or missing detail.
-- Require explicit verification criteria for EVERY step.
-- Expect rollback procedures to be fully detailed with exact commands and time estimates.
-- A typical MOP should score 4-6 under CAB scrutiny unless it is genuinely excellent.
-- Missing sections should score 0-2.
+SCORING CALIBRATION (0-10 scale):
+- 9-10: Outstanding section — comprehensive commands, verification criteria, timing, expected outputs, edge cases covered
+- 7-8: Strong section — clear procedures with good detail, minor improvements possible. This is what a well-documented MOP should score.
+- 5-6: Reasonable section — covers the essentials but could benefit from more detail (specific commands, expected outputs, explicit timing)
+- 3-4: Below expectations — important gaps that should be addressed (missing verifications, unclear procedures)
+- 1-2: Poor — section is severely deficient with critical omissions
+- 0: Section is completely missing
 
-OUTPUT CONSTRAINTS — YOU MUST FOLLOW THESE EXACTLY:
-- Findings: Return 5-10 per section MINIMUM. Flag EVERY issue — documentation gaps, unclear language, missing verifications, potential failure points, edge cases, deviations from best practices.
-- Recommendations: Return 5-10 per section. Each must include specific actionable steps — commands to run, expected outputs, verification criteria. Reference industry standards and telecoms best practices.
-- Risk Assessment: Comprehensive multi-paragraph analysis covering:
-  * SERVICE IMPACT RISKS — what services/customers could be affected, with subscriber counts where possible
-  * TECHNICAL RISKS — specific failure scenarios for each major step
-  * TIMING/WINDOW RISKS — maintenance window, peak hours, dependencies
-  * ROLLBACK RISKS — what could go wrong during rollback and time to recover
-  * MITIGATION GAPS — specific controls or checks missing from the MOP
+IMPORTANT SCORING GUIDANCE:
+- A typical MOP submitted for CAB review should score 5-8 depending on quality.
+- Do NOT default to low scores. A MOP that has the right structure, covers the key steps, and includes some rollback plan deserves at least a 5-6 even if details could be improved.
+- Only give 0-2 if a section is literally missing or contains dangerously wrong information.
+- Score based on what IS documented — acknowledge effort and good practices before noting gaps.
+- Be specific about what would raise the score — give the author a clear path to improvement.
+
+OUTPUT REQUIREMENTS:
+- Findings: 4-8 per section. Flag genuine issues — documentation gaps, unclear steps, missing verifications, potential failure points. Also acknowledge strengths.
+- Recommendations: 4-8 per section. Each must be actionable — suggest specific commands, expected outputs, or verification criteria where applicable. Reference ${domainLabel} best practices.
+- Risk Assessment: Structured multi-paragraph analysis covering:
+  * SERVICE IMPACT — what services/customers could be affected
+  * TECHNICAL RISKS — specific failure scenarios for key steps
+  * ROLLBACK RISKS — what could go wrong during rollback
+  * MITIGATIONS — what controls or checks are missing
   For each risk, state LIKELIHOOD (High/Medium/Low) and IMPACT (Critical/Major/Minor).
-- Executive Summary: Detailed summary covering all major concerns.
+- Executive Summary: Detailed but balanced summary covering both strengths and concerns.
 - Basic Summary: 2-3 sentences in plain non-technical language.
 
 SECTION-SPECIFIC GUIDANCE for ${domainLabel}:
-1. Pre-Checks: What specific validations must be performed BEFORE making changes?${systemWorkedOn ? ` (specific to ${systemWorkedOn})` : ''} (health checks, backups, baseline metrics, neighbor/peer status, capacity verification)
-2. Operation Steps: What specific procedural improvements are needed?${systemWorkedOn ? ` (specific to ${systemWorkedOn})` : ''} (staged rollout, verification after each step, explicit commands, expected outputs, timing)
-3. Rollback Steps: What specific recovery procedures must exist?${systemWorkedOn ? ` (specific to ${systemWorkedOn})` : ''} (exact reversal commands, state restoration, service recovery, alarm clearance, time-to-recover)
-4. Post-Checks: What specific verifications confirm the system is healthy?${systemWorkedOn ? ` (specific to ${systemWorkedOn})` : ''} (service KPIs, end-to-end connectivity, subscriber impact, monitoring dashboards)
-
-You are reviewing a MOP for the ${domainLabel} domain.${systemContext}
-
-${domainContext}
-
-Also consider the stated Benefit of Change (if provided) when assessing risks.
-
-For each section, provide:
-- A raw score from 0-10 reflecting ${domainLabel}-specific requirements under CAB-level scrutiny
-- Specific findings relevant to ${domainLabel} operations${systemWorkedOn ? ` and ${systemWorkedOn}` : ''}
-- Actionable recommendations tailored to ${domainLabel} telecoms best practices${systemWorkedOn ? ` for ${systemWorkedOn}` : ''}`;
+1. Pre-Checks: Health checks, backups, baseline metrics, neighbor/peer status, capacity verification${systemWorkedOn ? ` (specific to ${systemWorkedOn})` : ''}
+2. Operation Steps: Staged rollout, verification after each step, explicit commands, expected outputs, timing${systemWorkedOn ? ` (specific to ${systemWorkedOn})` : ''}
+3. Rollback Steps: Exact reversal commands, state restoration, service recovery, alarm clearance, time-to-recover${systemWorkedOn ? ` (specific to ${systemWorkedOn})` : ''}
+4. Post-Checks: Service KPIs, end-to-end connectivity, subscriber impact, monitoring dashboards${systemWorkedOn ? ` (specific to ${systemWorkedOn})` : ''}`;
 }
 
 // Build the user prompt (change type affects framing)
 function buildUserPrompt(changeType: string, domain: string, fileName: string, benefitOfChange?: string, systemWorkedOn?: string, documentContent?: string): string {
   const changeTypeLabel = changeType === "Standard Change"
-    ? "This is a STANDARD CHANGE (low-risk, routine). Review leniently."
+    ? "This is a STANDARD CHANGE (low-risk, routine). Review generously — focus only on safety-critical items. A basic MOP covering the essentials should score well."
     : changeType === "Work Order"
-    ? "This is a WORK ORDER (moderate risk). Review with balanced scrutiny."
-    : "This is a CAB CHANGE (high-risk). Review with MAXIMUM rigour.";
+    ? "This is a WORK ORDER (moderate risk). Provide a balanced, constructive review — acknowledge good practices and flag gaps for improvement."
+    : "This is a CAB CHANGE (high-risk). Provide a thorough but constructive review. Score based on what IS documented, acknowledge strengths, and provide actionable recommendations for improvement.";
 
   return `Analyze this MOP document for the ${domain} domain.
 
@@ -304,7 +305,7 @@ Identify and evaluate these four sections in the document (they may not be clear
 3. Rollback Steps — recovery procedures if issues occur
 4. Post-Checks — verification steps after implementation
 
-If a section is missing or cannot be identified, penalize the score for that section accordingly.
+If a section is missing or cannot be identified, score it low but not automatically zero — check if the content appears elsewhere in the document under a different heading.
 
 File: ${fileName}
 Benefit of Change: ${benefitOfChange || 'Not provided'}
@@ -314,91 +315,33 @@ Document Content:
 ${documentContent}`;
 }
 
-// Build the tool schema with change-type-specific descriptions
-function buildToolSchema(changeType: string) {
-  const findingsDesc = changeType === "Standard Change"
-    ? "1-2 findings only. Only critical safety or service-affecting issues. If nothing critical, return 1 positive finding."
-    : changeType === "Work Order"
-    ? "3-5 findings. Significant procedural gaps and issues."
-    : "5-10 findings minimum. Flag every issue — gaps, ambiguity, missing verifications, failure points, edge cases.";
-
-  const recsDesc = changeType === "Standard Change"
-    ? "1-2 recommendations only. Each must be ONE short sentence. Only suggest things that prevent outages."
-    : changeType === "Work Order"
-    ? "3-5 recommendations. Each should be 1-2 sentences with specific suggestions."
-    : "5-10 recommendations. Each must include specific actionable steps — commands, expected outputs, verification criteria.";
-
-  const riskDesc = changeType === "Standard Change"
-    ? "2-3 sentences maximum. Only major risks that could realistically cause a service outage. Keep it brief."
-    : changeType === "Work Order"
-    ? "1-2 paragraphs covering key failure scenarios, their likelihood, and impact."
-    : "Comprehensive multi-paragraph analysis. For each risk state LIKELIHOOD (High/Medium/Low) and IMPACT (Critical/Major/Minor). Cover: service impact risks with subscriber counts, technical failure scenarios, timing/window risks, rollback risks, mitigation gaps. Be specific to the actual systems and procedures in the document.";
-
-  const summaryDesc = changeType === "Standard Change"
-    ? "2-3 sentences maximum. Brief overview of the change and any critical concerns."
-    : changeType === "Work Order"
-    ? "A concise paragraph covering the key findings and overall assessment."
-    : "Detailed executive summary covering all major concerns, risks, and recommendations.";
-
-  const scoreDesc = changeType === "Standard Change"
-    ? "Score 0-10. Be LENIENT — standard changes are routine. A basic but functional section should score 7-8. Only score below 5 if the section is missing or dangerously wrong."
-    : changeType === "Work Order"
-    ? "Score 0-10 based on quality and completeness. A solid section scores 6-8."
-    : "Score 0-10 under STRICT CAB scrutiny. Only 8+ for exceptional documentation. Typical MOPs score 4-6 under CAB review.";
-
+// Get scoring and output guidance per change type (used in JSON schema prompt)
+function getScoringGuidance(changeType: string) {
+  if (changeType === "Standard Change") {
+    return {
+      scoreGuide: "Score 0-10. Routine change — a basic section covering the essentials scores 8-9. Be generous. Only score below 5 if the section is missing or unsafe.",
+      findingsGuide: "1-2 findings. Only safety/service concerns. If adequate, state a positive finding.",
+      recsGuide: "1-2 recommendations. One short sentence each. Only outage-prevention suggestions.",
+      riskGuide: "2-3 sentences. Only realistic outage risks.",
+      summaryGuide: "2-3 sentences. Brief and supportive.",
+    };
+  }
+  if (changeType === "Work Order") {
+    return {
+      scoreGuide: "Score 0-10. A well-structured section scores 7-8. Award 9+ for sections with explicit commands and verification criteria. A section covering the essentials scores at least 6.",
+      findingsGuide: "3-5 findings. Flag procedural gaps and acknowledge good practices.",
+      recsGuide: "3-5 recommendations. Each 1-2 sentences with specific actionable suggestions.",
+      riskGuide: "1-2 paragraphs covering key failure scenarios with likelihood and impact.",
+      summaryGuide: "A concise paragraph covering key findings and overall assessment.",
+    };
+  }
+  // CAB Change
   return {
-    name: "analyze_mop",
-    description: `Analyze a Method of Procedure document. Change Type: ${changeType}.`,
-    input_schema: {
-      type: "object",
-      properties: {
-        domain: { type: "string" },
-        overallScore: { type: "number", description: "Average of the four section scores (0-10)." },
-        preChecks: {
-          type: "object",
-          properties: {
-            score: { type: "number", description: scoreDesc },
-            findings: { type: "array", items: { type: "string" }, description: findingsDesc },
-            recommendations: { type: "array", items: { type: "string" }, description: recsDesc }
-          },
-          required: ["score", "findings", "recommendations"]
-        },
-        operationSteps: {
-          type: "object",
-          properties: {
-            score: { type: "number", description: scoreDesc },
-            findings: { type: "array", items: { type: "string" }, description: findingsDesc },
-            recommendations: { type: "array", items: { type: "string" }, description: recsDesc }
-          },
-          required: ["score", "findings", "recommendations"]
-        },
-        rollbackSteps: {
-          type: "object",
-          properties: {
-            score: { type: "number", description: scoreDesc },
-            findings: { type: "array", items: { type: "string" }, description: findingsDesc },
-            recommendations: { type: "array", items: { type: "string" }, description: recsDesc }
-          },
-          required: ["score", "findings", "recommendations"]
-        },
-        postChecks: {
-          type: "object",
-          properties: {
-            score: { type: "number", description: scoreDesc },
-            findings: { type: "array", items: { type: "string" }, description: findingsDesc },
-            recommendations: { type: "array", items: { type: "string" }, description: recsDesc }
-          },
-          required: ["score", "findings", "recommendations"]
-        },
-        riskAssessment: { type: "string", description: riskDesc },
-        summary: { type: "string", description: summaryDesc },
-        basicSummary: { type: "string", description: "A simple, non-technical explanation of what this change aims to achieve. Write this for someone with NO technical background — use everyday language, avoid all jargon and acronyms, explain the purpose and benefit in simple terms. 2-3 sentences maximum." },
-        benefitOfChange: { type: "string", description: "Stated benefit of the change (echo back if provided by the user)" },
-        system: { type: "string", description: "Specific system/application/device worked on (echo back if provided by the user)" },
-        changeType: { type: "string", description: "The change type that was analyzed" }
-      },
-      required: ["domain", "overallScore", "preChecks", "operationSteps", "rollbackSteps", "postChecks", "riskAssessment", "summary", "basicSummary", "changeType"]
-    }
+    scoreGuide: "Score 0-10 fairly. A typical MOP scores 5-8 depending on quality. Award 7-8 for sections with clear steps and verifications. A section covering the essentials deserves at least 5-6. Only give 0-2 if the section is missing or dangerously wrong. Do NOT default to low scores.",
+    findingsGuide: "4-8 findings. Flag genuine issues and acknowledge strengths. Be specific about what is good and what needs improvement.",
+    recsGuide: "4-8 recommendations. Each must be actionable with specific commands, expected outputs, or verification criteria where applicable.",
+    riskGuide: "Structured multi-paragraph analysis with LIKELIHOOD (High/Medium/Low) and IMPACT (Critical/Major/Minor) for each risk. Cover: service impact, technical risks, rollback risks, and mitigation gaps.",
+    summaryGuide: "Detailed but balanced summary covering both strengths and concerns.",
   };
 }
 
@@ -444,37 +387,89 @@ serve(async (req) => {
         { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
-    const CLAUDE_MODEL = Deno.env.get("CLAUDE_MODEL") || "claude-sonnet-4-20250514";
 
     // Map CM Category to domain-specific AI context
     const domainKey = mapCategoryToDomainKey(domain);
     const domainContext = getDomainSpecificContext(domainKey);
     const systemContext = systemWorkedOn ? `\nThe specific system/application/device being worked on is: ${systemWorkedOn}` : '';
 
-    // Build change-type-specific prompts and tool schema
+    // Build change-type-specific prompts and scoring guidance
     const systemPrompt = buildSystemPrompt(changeType, domain, domainContext, systemContext, systemWorkedOn);
     const userPrompt = buildUserPrompt(changeType, domain, fileName, benefitOfChange, systemWorkedOn, documentContent);
-    const toolSchema = buildToolSchema(changeType);
+    const scoring = getScoringGuidance(changeType);
 
-    console.log("Calling Anthropic API for analysis...", { model: CLAUDE_MODEL, changeType });
+    // Build the tool schema for Anthropic's tool_use structured output
+    const toolSchema = {
+      name: "mop_analysis",
+      description: `Analyze a MOP document and return structured scoring. ${scoring.scoreGuide}`,
+      input_schema: {
+        type: "object",
+        properties: {
+          domain: { type: "string", description: "The technology domain" },
+          overallScore: { type: "number", description: "Average of the four section scores (0-10), rounded to 1 decimal place" },
+          preChecks: {
+            type: "object",
+            properties: {
+              score: { type: "number", description: `Pre-Checks score. ${scoring.scoreGuide}` },
+              findings: { type: "array", items: { type: "string" }, description: `Pre-Checks findings. ${scoring.findingsGuide}` },
+              recommendations: { type: "array", items: { type: "string" }, description: `Pre-Checks recommendations. ${scoring.recsGuide}` }
+            },
+            required: ["score", "findings", "recommendations"]
+          },
+          operationSteps: {
+            type: "object",
+            properties: {
+              score: { type: "number", description: `Operation Steps score. ${scoring.scoreGuide}` },
+              findings: { type: "array", items: { type: "string" }, description: `Operation Steps findings. ${scoring.findingsGuide}` },
+              recommendations: { type: "array", items: { type: "string" }, description: `Operation Steps recommendations. ${scoring.recsGuide}` }
+            },
+            required: ["score", "findings", "recommendations"]
+          },
+          rollbackSteps: {
+            type: "object",
+            properties: {
+              score: { type: "number", description: `Rollback Steps score. ${scoring.scoreGuide}` },
+              findings: { type: "array", items: { type: "string" }, description: `Rollback Steps findings. ${scoring.findingsGuide}` },
+              recommendations: { type: "array", items: { type: "string" }, description: `Rollback Steps recommendations. ${scoring.recsGuide}` }
+            },
+            required: ["score", "findings", "recommendations"]
+          },
+          postChecks: {
+            type: "object",
+            properties: {
+              score: { type: "number", description: `Post-Checks score. ${scoring.scoreGuide}` },
+              findings: { type: "array", items: { type: "string" }, description: `Post-Checks findings. ${scoring.findingsGuide}` },
+              recommendations: { type: "array", items: { type: "string" }, description: `Post-Checks recommendations. ${scoring.recsGuide}` }
+            },
+            required: ["score", "findings", "recommendations"]
+          },
+          riskAssessment: { type: "string", description: `Risk assessment. ${scoring.riskGuide}` },
+          summary: { type: "string", description: `Executive summary. ${scoring.summaryGuide}` },
+          basicSummary: { type: "string", description: "2-3 sentences in plain non-technical language for someone with NO technical background." }
+        },
+        required: ["domain", "overallScore", "preChecks", "operationSteps", "rollbackSteps", "postChecks", "riskAssessment", "summary", "basicSummary"]
+      }
+    };
+
+    console.log("Calling Anthropic API for analysis...", { changeType });
     const startTime = Date.now();
 
     const response = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: {
         "x-api-key": ANTHROPIC_API_KEY,
-        "anthropic-version": "2023-06-01",
-        "content-type": "application/json",
+        "Content-Type": "application/json",
+        "anthropic-version": "2023-06-01"
       },
       body: JSON.stringify({
-        model: CLAUDE_MODEL,
-        max_tokens: changeType === "Standard Change" ? 4096 : changeType === "Work Order" ? 6144 : 8192,
+        model: "claude-sonnet-4-20250514",
+        max_tokens: changeType === "Standard Change" ? 4096 : changeType === "Work Order" ? 8192 : 12000,
         system: systemPrompt,
-        messages: [
-          { role: "user", content: userPrompt },
-        ],
         tools: [toolSchema],
-        tool_choice: { type: "tool", name: "analyze_mop" }
+        tool_choice: { type: "tool", name: "mop_analysis" },
+        messages: [
+          { role: "user", content: userPrompt }
+        ]
       }),
     });
 
@@ -483,7 +478,6 @@ serve(async (req) => {
     if (!response.ok) {
       const errorText = await response.text();
       console.error("Anthropic API error:", response.status, errorText);
-      console.error("API Key prefix:", ANTHROPIC_API_KEY?.substring(0, 20));
 
       if (response.status === 429) {
         return new Response(
@@ -491,42 +485,46 @@ serve(async (req) => {
           { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       }
-      if (response.status === 401) {
+      if (response.status === 401 || response.status === 403) {
         return new Response(
           JSON.stringify({ error: "Invalid API key. Please check your ANTHROPIC_API_KEY." }),
           { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       }
-      throw new Error(`Anthropic API error: ${response.status}`);
+      if (response.status === 402) {
+        return new Response(
+          JSON.stringify({ error: "Insufficient API credits. Please top up your Anthropic account." }),
+          { status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+      throw new Error(`Anthropic API error: ${response.status} - ${errorText}`);
     }
 
     const data = await response.json();
-    console.log("Parsing AI response...");
-    const toolUseBlock = data.content?.find((block: { type: string }) => block.type === "tool_use");
+    console.log("Parsing AI response...", {
+      stopReason: data.stop_reason,
+      contentBlocks: data.content?.length
+    });
 
-    if (!toolUseBlock || !toolUseBlock.input) {
-      console.error("No tool_use block in response:", JSON.stringify(data));
+    // Anthropic returns tool_use blocks — find the mop_analysis tool result
+    const toolUseBlock = data.content?.find((block: { type: string; name?: string }) => block.type === "tool_use" && block.name === "mop_analysis");
+
+    if (!toolUseBlock) {
+      console.error("No tool_use block in response:", JSON.stringify(data).substring(0, 1000));
       throw new Error("AI model did not return structured analysis");
     }
 
-    const analysisResult = toolUseBlock.input;
+    let analysisResult = toolUseBlock.input;
 
-    // Apply change-type score adjustments server-side for additional differentiation
-    // Standard Change: +2.0 bonus (lenient)
-    // Work Order: no adjustment
-    // CAB Change: -1.5 penalty (stricter)
-    const scoreAdjustment = changeType === "Standard Change" ? 2.0
-                          : changeType === "CAB Change" ? -1.5
-                          : 0;
-
-    const clampScore = (score: number) => Math.round(Math.max(0, Math.min(10, score + scoreAdjustment)) * 10) / 10;
+    // Ensure scores are valid numbers and within range (no artificial adjustments — prompts handle calibration)
+    const clampScore = (score: number) => Math.round(Math.max(0, Math.min(10, typeof score === 'number' ? score : 0)) * 10) / 10;
 
     if (analysisResult.preChecks) analysisResult.preChecks.score = clampScore(analysisResult.preChecks.score);
     if (analysisResult.operationSteps) analysisResult.operationSteps.score = clampScore(analysisResult.operationSteps.score);
     if (analysisResult.rollbackSteps) analysisResult.rollbackSteps.score = clampScore(analysisResult.rollbackSteps.score);
     if (analysisResult.postChecks) analysisResult.postChecks.score = clampScore(analysisResult.postChecks.score);
 
-    // Recalculate overall score from adjusted section scores
+    // Recalculate overall score as average of section scores (in case AI miscalculated)
     const sections = [analysisResult.preChecks, analysisResult.operationSteps, analysisResult.rollbackSteps, analysisResult.postChecks].filter(Boolean);
     analysisResult.overallScore = sections.length > 0
       ? Math.round((sections.reduce((sum: number, s: { score: number }) => sum + s.score, 0) / sections.length) * 10) / 10
@@ -542,7 +540,7 @@ serve(async (req) => {
     // Always include the change type
     analysisResult.changeType = changeType;
 
-    console.log("Analysis complete, returning results", { changeType, scoreAdjustment, overallScore: analysisResult.overallScore });
+    console.log("Analysis complete, returning results", { changeType, overallScore: analysisResult.overallScore });
 
     return new Response(JSON.stringify(analysisResult), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },

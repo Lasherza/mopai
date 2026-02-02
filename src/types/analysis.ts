@@ -27,6 +27,10 @@ export interface AnalysisResponse {
   summary: string;
   basicSummary: string;
   changeManagement?: ChangeManagementMetadata;
+  rawPreChecks?: string;
+  rawOperationSteps?: string;
+  rawRollbackSteps?: string;
+  rawPostChecks?: string;
 }
 
 // Change Management dropdown options
@@ -86,12 +90,12 @@ export const URGENCY_LEVELS = [
 export type UrgencyLevel = typeof URGENCY_LEVELS[number];
 
 export const SERVICE_AFFECTING_OPTIONS = [
+  "None",
   "4G",
   "5G",
   "Voice",
   "Data",
-  "Other",
-  "None"
+  "Other"
 ] as const;
 export type ServiceAffecting = typeof SERVICE_AFFECTING_OPTIONS[number];
 
@@ -146,35 +150,61 @@ export const IMPACT_DESCRIPTIONS = [
 ] as const;
 export type ImpactDescription = typeof IMPACT_DESCRIPTIONS[number];
 
-export const YES_NO_OPTIONS = ["Yes", "No"] as const;
+export const YES_NO_OPTIONS = ["N/A", "Yes", "No"] as const;
 export type YesNo = typeof YES_NO_OPTIONS[number];
 
 export const STANDARD_CHANGE_LIST_OPTIONS = [
-  "SC-001: Routine Patch Application",
-  "SC-002: Configuration Backup",
-  "SC-003: Certificate Renewal",
-  "SC-004: Log Rotation",
-  "SC-005: Scheduled Restart",
-  "SC-006: Capacity Threshold Adjustment",
-  "SC-007: Monitoring Alert Update",
-  "SC-008: User Access Modification",
-  "SC-009: DNS Record Update",
-  "SC-010: Firewall Rule Update",
-  "N/A"
+  "Not a Standard Change",
+  "4G / 5G Site Maintenance on a live site",
+  "4G / 5G Site Maintenance on a Non-Live",
+  "IPCORE - Addition of NAP / INX peering partners / IX Peers Additions",
+  "BSS Optimization",
+  "Billing - Loading bulk Credits",
+  "Billing - Loading SIM Data",
+  "Billing Intermittent Suspension -WG24",
+  "Billing Intermittent Suspension -WG8",
+  "Site Battery / Rectifier Install",
+  "Tx - Site Maintenance",
+  "New 5G site TX commission",
+  "Firewall Rule Creation",
+  "IPCORE Physical Connection",
+  "DFA Network Change",
+  "Nokia Parameter Change (non service affecting)",
+  "Router / Switch Housekeeping",
+  "Deletions",
+  "DC Cable Clean-up / Labelling",
+  "DC Power Maintenance",
+  "DNS Change",
+  "eNodeB License Loading",
+  "Huawei Parameter Change (non service affecting)",
+  "Frogfoot Network Change",
+  "Physical Server Build and Deploy",
+  "RAN Optimization Change",
+  "SSL Account Creation",
+  "Systems Maintenance (non service affecting)",
+  "CPE Firmware Management",
+  "VM Creation / Migration",
+  "Subnet changes",
+  "VM Storage Upgrade",
+  "Vodacom Planned Change",
+  "VPN Account Creation",
+  "Web Site - Cosmetic Change Only",
+  "WIOCC Network Change",
+  "OSS Optimization",
+  "Site Reset",
+  "OcularIP Maintenance",
+  "Billing: Permanent Suspension",
+  "Billing Intermittent Suspension – WG48",
+  "Informational Change"
 ] as const;
 export type StandardChangeItem = typeof STANDARD_CHANGE_LIST_OPTIONS[number];
 
 export const DEV_TECH_CATEGORIES = [
-  "Frontend",
-  "Backend",
-  "Database",
-  "Infrastructure",
-  "API",
-  "Mobile",
-  "DevOps/CI-CD",
-  "Security",
-  "Data/Analytics",
-  "Other"
+  "n/a",
+  "Backend (Java APIs)",
+  "Web (Any Angular Application)",
+  "Mobile App Related",
+  "Database(s)"
 ] as const;
 export type DevTechCategory = typeof DEV_TECH_CATEGORIES[number];
 

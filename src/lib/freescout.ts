@@ -1,0 +1,560 @@
+import type {
+  FreeScoutConversationPayload,
+  FreeScoutConversationResponse,
+  FreeScoutCustomField,
+} from "@/types/freescout";
+import type { AnalysisResponse, ChangeManagementMetadata } from "@/types/analysis";
+
+const FREESCOUT_BASE_URL = import.meta.env.VITE_FREESCOUT_BASE_URL || "https://tickets.ops.rain.co.za";
+const FREESCOUT_API_KEY = import.meta.env.VITE_FREESCOUT_API_KEY || "";
+
+// ---------------------------------------------------------------------------
+// FreeScout custom field IDs (mailbox 8)
+// Found at: FreeScout Admin → Manage → Custom Fields
+// ---------------------------------------------------------------------------
+const FS_FIELD = {
+  TITLE_OF_CHANGE: 2,              // singleline
+  REASON_BENEFIT: 5,               // singleline
+  TYPE_OF_CHANGE: 8,               // dropdown
+  CHANGE_STATUS: 11,               // dropdown
+  CM_CATEGORY: 14,                 // dropdown
+  IMPLEMENTED_BY: 17,              // dropdown
+  URGENCY: 20,                     // dropdown
+  URGENCY_REASON: 23,              // singleline
+  START_DATE: 26,                  // date (YYYY-mm-dd)
+  START_TIME: 29,                  // singleline
+  END_DATE: 83,                    // date (YYYY-mm-dd)
+  END_TIME: 35,                    // singleline
+  SERVICE_AFFECTING: 38,           // dropdown
+  OTHER_IMPACT: 95,                // multiselectdropdown
+  SYSTEM_NAME: 104,                // singleline
+  IMPACT_DESCRIPTION: 44,          // dropdown
+  IMPACT_DURATION_MINS: 47,        // number
+  REGIONS_AFFECTED: 50,            // singleline
+  PRE_CHECKS: 101,                 // multiline
+  MOP_BODY: 53,                    // multiline
+  ROLLBACK_PLAN: 56,               // multiline
+  POST_CHANGE_TESTING: 59,         // multiline
+  THIRD_PARTY_REF: 62,             // singleline
+  IMPACTS_ROAMING: 65,             // dropdown
+  STANDARD_CHANGE_LIST: 68,        // dropdown
+  TESTED_IN_PREPROD: 71,           // dropdown
+  PASSED_QA: 74,                   // dropdown
+  REQUIRES_API_CHANGE: 77,         // dropdown
+  DEV_TECH_CATEGORY: 80,           // dropdown
+} as const;
+
+// ---------------------------------------------------------------------------
+// Dropdown option-ID lookup maps
+// Keys are the text labels displayed in FreeScout; values are the numeric IDs
+// the API expects for dropdown-type fields.
+// ---------------------------------------------------------------------------
+
+const CHANGE_TYPE_IDS: Record<string, number> = {
+  "Work Order": 1,
+  "Standard change": 2,
+  "Standard Change": 2,
+  "CAB change": 3,
+  "CAB Change": 3,
+  "Emergency change": 4,
+  "Emergency Change": 4,
+  "Retrospective change": 5,
+  "Retrospective Change": 5,
+};
+
+const CHANGE_STATUS_IDS: Record<string, number> = {
+  "New": 1,
+  "Sent for Technical Review": 2,
+  "On-Hold": 3,
+  "In Progress": 4,
+  "Completed Successfully": 5,
+  "Completed Successfully with Issues": 6,
+  "Failed and Rolled Back": 7,
+  "Failed and not Rolled Back": 8,
+  "Partially Complete": 9,
+  "Cancelled": 10,
+  "Sent to NPO Team to provide KPI results.": 11,
+  "Technically Approved": 12,
+  "Approved and released by Change Management.": 13,
+  "Technically Rejected": 14,
+  "Change Sent to VDC/Nokia - Pending CRQ and Implementation": 15,
+  "Rolled back after Testing / Trial": 16,
+  // Aliases from the app's ChangeStatus enum
+  "Submitted": 2,
+  "Approved": 13,
+  "Rejected": 14,
+  "Completed": 5,
+};
+
+const CM_CATEGORY_IDS: Record<string, number> = {
+  "Radio Network": 1,
+  "Transmission Network": 2,
+  "IP Core": 3,
+  "IPCORE": 3,
+  "Packet Core": 4,
+  "Core Security": 5,
+  "Software Engineering": 6,
+  "Billing and Revenue": 7,
+  "Billing/Revenue": 7,
+  "Systems and IT": 8,
+  "IT": 8,
+  "Data Engineering": 11,
+  "Cyber Security": 9,
+  "Digital Advertising": 10,
+  "DevOps/OSS/BSS": 6,
+};
+
+const IMPLEMENTER_IDS: Record<string, number> = {
+  "rain": 1,
+  "Huawei": 2,
+  "Nokia": 3,
+  "Tauspace": 4,
+  "DFA": 5,
+  "Liquid Telecoms": 6,
+  "WIOCC": 7,
+  "Vodacom": 8,
+  "FrogFoot": 9,
+  "Fefelethu": 10,
+  "ZTE": 11,
+  "LB Networks / OcularIP": 12,
+  "Unison": 13,
+  "iMobility": 14,
+  "Exomi": 15,
+  "FirstDMT": 16,
+};
+
+const URGENCY_IDS: Record<string, number> = {
+  "Low": 1,
+  "Normal": 2,
+  "Medium": 2,   // App uses "Medium", FreeScout uses "Normal"
+  "High": 3,
+  "Emergency": 3, // Map emergency to High (closest match)
+};
+
+const SERVICE_AFFECTING_IDS: Record<string, number> = {
+  "Not Service Affecting": 1,
+  "None": 1,
+  "5G": 2,
+  "4G PRS": 3,
+  "4G ARS": 4,
+  "4G PRS + ARS": 5,
+  "4G": 5,
+  "Both 4G and 5G": 6,
+  "Voice": 7,
+  "Other Impact": 8,
+  "Other": 8,
+  "Data": 8,
+};
+
+const IMPACT_DESCRIPTION_IDS: Record<string, number> = {
+  "No Impact": 1,
+  "Site Down": 2,
+  "Users Disconnected": 3,
+  "Site Reset": 4,
+  "Degradation in Service": 5,
+  "Degraded Service": 5,
+  "Alarms / Informational": 6,
+  "Application Unavailable / Reset / Restart": 7,
+  "Partial Outage": 3,
+  "Full Outage": 2,
+  "Intermittent Issues": 5,
+  "Performance Degradation": 5,
+};
+
+const YES_NO_IDS: Record<string, number> = {
+  "n/a": 1,
+  "N/A": 1,
+  "Yes": 2,
+  "No": 3,
+};
+
+const STANDARD_CHANGE_IDS: Record<string, number> = {
+  "Not a Standard Change": 1,
+  "4G / 5G Site Maintenance on a live site": 2,
+  "4G / 5G Site Maintenance on a Non-Live": 3,
+  "IPCORE - Addition of NAP / INX peering partners / IX Peers Additions": 4,
+  "BSS Optimization": 5,
+  "Billing - Loading bulk Credits": 6,
+  "Billing - Loading SIM Data": 7,
+  "Billing Intermittent Suspension -WG24": 8,
+  "Billing Intermittent Suspension -WG8": 9,
+  "Site Battery / Rectifier Install": 10,
+  "Tx - Site Maintenance": 11,
+  "New 5G site TX commission": 16,
+  "Firewall Rule Creation": 17,
+  "IPCORE Physical Connection": 18,
+  "DFA Network Change": 19,
+  "Nokia Parameter Change (non service affecting)": 20,
+  "Router / Switch Housekeeping": 21,
+  "Deletions": 22,
+  "DC Cable Clean-up / Labelling": 23,
+  "DC Power Maintenance": 24,
+  "DNS Change": 25,
+  "eNodeB License Loading": 27,
+  "Huawei Parameter Change (non service affecting)": 28,
+  "Frogfoot Network Change": 29,
+  "Physical Server Build and Deploy": 32,
+  "RAN Optimization Change": 33,
+  "SSL Account Creation": 34,
+  "Systems Maintenance (non service affecting)": 35,
+  "CPE Firmware Management": 36,
+  "VM Creation / Migration": 37,
+  "Subnet changes": 39,
+  "VM Storage Upgrade": 40,
+  "Vodacom Planned Change": 41,
+  "VPN Account Creation": 42,
+  "Web Site - Cosmetic Change Only": 43,
+  "WIOCC Network Change": 44,
+  "OSS Optimization": 45,
+  "Site Reset": 46,
+  "OcularIP Maintenance": 47,
+  "Billing: Permanent Suspension": 49,
+  "Billing Intermittent Suspension – WG48": 50,
+  "Informational Change": 51,
+};
+
+const DEV_TECH_CATEGORY_IDS: Record<string, number> = {
+  "n/a": 1,
+  "N/A": 1,
+  "Backend (Java APIs)": 2,
+  "Web (Any Angular Application)": 3,
+  "Mobile App Related": 4,
+  "Database(s)": 5,
+};
+
+const OTHER_IMPACT_IDS: Record<string, number> = {
+  "None": 25,
+  "Monitoring - Alarms / Network alarms (Non Service Affecting)": 21,
+  "Monitoring -  Alarms / Network alarms ( Non Service Affecting )": 21,
+  "Apigee / API": 1,
+  "DNS": 2,
+  "OSS - Grafana": 3,
+  "OSS - ORB": 4,
+  "OSS - U2020": 5,
+  "OSS - NetAct": 6,
+  "OSS - Nexus": 7,
+  "OSS - NCE": 8,
+  "OSS - OcularIP": 9,
+  "OSS - Snowflake": 10,
+  "OSS - RICA Portal": 27,
+  "IT - Outlook": 11,
+  "IT - Wifi": 12,
+  "IT - Printing": 13,
+  "IT - VPN / Cloudflare": 14,
+  "IT - Sage / Pastel": 15,
+  "SE - rain Website": 16,
+  "SE - askrain": 40,
+  "SE - rainMaker": 17,
+  "SE - rainGO": 18,
+  "SE - rainTalk": 19,
+  "SE - GitHub": 36,
+  "SE- GitHub": 36,
+  "SE - GitLab Pipelines": 38,
+  "SE - n8n": 37,
+  "SE - AWS / DMS": 34,
+  "Unison": 20,
+  "Tx - CSR": 22,
+  "Tx - Agg Link": 23,
+  "Tx - ATN": 24,
+  "Tx - OcularIP": 26,
+  "Billing - Axiom": 28,
+  "SF Middleware": 29,
+  "Station": 30,
+  "Logistics": 33,
+  "Monitoring - DSS Camera Feed (Impacting)": 35,
+  "Monitoring - DSS Camera Feed ( Impacting )": 35,
+};
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+/** Look up the numeric dropdown option ID for a text value. Returns undefined if not found. */
+function lookupDropdownId(map: Record<string, number>, value: string | undefined | null): number | undefined {
+  if (!value) return undefined;
+  return map[value];
+}
+
+/** Push a custom field only if value is truthy / defined. */
+function pushField(fields: FreeScoutCustomField[], id: number, value: string | number | boolean | undefined | null) {
+  if (value === undefined || value === null || value === "") return;
+  fields.push({ id, value });
+}
+
+// ---------------------------------------------------------------------------
+// API functions
+// ---------------------------------------------------------------------------
+
+/**
+ * Creates a FreeScout ticket (conversation) by calling the FreeScout API
+ * directly from the browser. After creation, custom fields are applied via
+ * a separate PUT call to ensure they persist (the POST endpoint does not
+ * reliably save custom fields in all FreeScout versions).
+ */
+export async function createFreeScoutTicket(
+  payload: FreeScoutConversationPayload
+): Promise<FreeScoutConversationResponse> {
+  if (!FREESCOUT_API_KEY) {
+    throw new Error("FreeScout API key is not configured. Set VITE_FREESCOUT_API_KEY in your .env file.");
+  }
+
+  const url = `${FREESCOUT_BASE_URL}/api/conversations`;
+
+  // Extract custom fields before POST – we'll apply them via PUT afterwards
+  const customFields = payload.customFields;
+  const postPayload = { ...payload };
+  // Still include them in POST (works on some versions), but also PUT after
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      "X-FreeScout-API-Key": FREESCOUT_API_KEY,
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+    },
+    body: JSON.stringify(postPayload),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`FreeScout API error (${response.status}): ${errorText}`);
+  }
+
+  const created = await response.json() as FreeScoutConversationResponse;
+
+  // Apply custom fields via the dedicated PUT endpoint for reliability
+  if (customFields && customFields.length > 0 && created.id) {
+    await updateFreeScoutCustomFields(created.id, customFields);
+  }
+
+  return created;
+}
+
+/**
+ * Updates custom fields on an existing FreeScout conversation.
+ * PUT /api/conversations/{id}/custom_fields
+ */
+async function updateFreeScoutCustomFields(
+  conversationId: number,
+  customFields: FreeScoutCustomField[],
+): Promise<void> {
+  const url = `${FREESCOUT_BASE_URL}/api/conversations/${conversationId}/custom_fields`;
+
+  const response = await fetch(url, {
+    method: "PUT",
+    headers: {
+      "X-FreeScout-API-Key": FREESCOUT_API_KEY,
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+    },
+    body: JSON.stringify({ customFields }),
+  });
+
+  if (!response.ok) {
+    // Log but don't throw – the ticket was already created successfully
+    const errorText = await response.text();
+    console.error(`FreeScout custom fields update failed (${response.status}): ${errorText}`);
+  }
+}
+
+/**
+ * Maps a completed MOP analysis + change management metadata into a
+ * FreeScout conversation payload with correctly mapped custom fields.
+ */
+export function buildTicketFromAnalysis(
+  analysis: AnalysisResponse,
+  changeManagement: ChangeManagementMetadata,
+  customerEmail: string,
+  customerFirstName?: string,
+): FreeScoutConversationPayload {
+  const subject = `[MOP] ${analysis.title || analysis.domain} – Score ${analysis.overallScore}/10`;
+
+  // Build a human-readable body from the analysis
+  const bodyLines: string[] = [
+    `**MOP Analysis Result**`,
+    ``,
+    `**Domain:** ${analysis.domain}`,
+    `**System:** ${analysis.system || "N/A"}`,
+    `**Change Type:** ${analysis.changeType || "N/A"}`,
+    `**Overall Score:** ${analysis.overallScore}/10`,
+    ``,
+    `**Pre-Checks:** ${analysis.preChecks.score}/10`,
+    `**Operation Steps:** ${analysis.operationSteps.score}/10`,
+    `**Rollback Steps:** ${analysis.rollbackSteps.score}/10`,
+    `**Post-Checks:** ${analysis.postChecks?.score ?? "N/A"}/10`,
+    ``,
+    `**Risk Assessment:**`,
+    analysis.riskAssessment,
+    ``,
+    `**Summary:**`,
+    analysis.summary,
+  ];
+
+  if (changeManagement.startDate) {
+    bodyLines.push(``, `**Scheduled Start:** ${changeManagement.startDate} ${changeManagement.startTime || ""}`);
+  }
+  if (changeManagement.endDate) {
+    bodyLines.push(`**Scheduled End:** ${changeManagement.endDate} ${changeManagement.endTime || ""}`);
+  }
+  if (changeManagement.urgency) {
+    bodyLines.push(`**Urgency:** ${changeManagement.urgency}`);
+  }
+  if (changeManagement.regionsAffected) {
+    bodyLines.push(`**Regions Affected:** ${changeManagement.regionsAffected}`);
+  }
+
+  // Build custom fields array with correct FreeScout field IDs and dropdown numeric IDs
+  const customFields: FreeScoutCustomField[] = [];
+
+  // Field 2: Title of Change (singleline)
+  pushField(customFields, FS_FIELD.TITLE_OF_CHANGE, analysis.title || analysis.domain);
+
+  // Field 5: Reason / Benefit of change (singleline)
+  pushField(customFields, FS_FIELD.REASON_BENEFIT, analysis.benefitOfChange);
+
+  // Field 8: Type of Change (dropdown – needs numeric ID)
+  const changeTypeId = lookupDropdownId(CHANGE_TYPE_IDS, analysis.changeType);
+  if (changeTypeId !== undefined) {
+    pushField(customFields, FS_FIELD.TYPE_OF_CHANGE, changeTypeId);
+  }
+
+  // Field 11: Change Status (dropdown – needs numeric ID)
+  const changeStatusId = lookupDropdownId(CHANGE_STATUS_IDS, changeManagement.changeStatus);
+  pushField(customFields, FS_FIELD.CHANGE_STATUS, changeStatusId ?? 1); // Default to "New"
+
+  // Field 14: CM: Category (dropdown – needs numeric ID)
+  // Use cmCategory if available, fall back to analysis.domain
+  const categoryValue = changeManagement.cmCategory || analysis.domain;
+  const cmCategoryId = lookupDropdownId(CM_CATEGORY_IDS, categoryValue);
+  if (cmCategoryId !== undefined) {
+    pushField(customFields, FS_FIELD.CM_CATEGORY, cmCategoryId);
+  }
+
+  // Field 17: Change Implemented By (dropdown – needs numeric ID)
+  const implementerId = lookupDropdownId(IMPLEMENTER_IDS, changeManagement.implementedBy);
+  if (implementerId !== undefined) {
+    pushField(customFields, FS_FIELD.IMPLEMENTED_BY, implementerId);
+  }
+
+  // Field 20: Urgency (dropdown – needs numeric ID)
+  const urgencyId = lookupDropdownId(URGENCY_IDS, changeManagement.urgency);
+  if (urgencyId !== undefined) {
+    pushField(customFields, FS_FIELD.URGENCY, urgencyId);
+  }
+
+  // Field 23: If High Urgency / Emergency - Why? (singleline)
+  pushField(customFields, FS_FIELD.URGENCY_REASON, changeManagement.urgencyReason || "N/A");
+
+  // Field 26: Start Date (date – YYYY-mm-dd)
+  pushField(customFields, FS_FIELD.START_DATE, changeManagement.startDate);
+
+  // Field 29: Start Time (singleline)
+  pushField(customFields, FS_FIELD.START_TIME, changeManagement.startTime);
+
+  // Field 83: End Date (date – YYYY-mm-dd)
+  pushField(customFields, FS_FIELD.END_DATE, changeManagement.endDate);
+
+  // Field 35: End Time (singleline)
+  pushField(customFields, FS_FIELD.END_TIME, changeManagement.endTime);
+
+  // Field 38: Service Affecting (dropdown – needs numeric ID)
+  // Use first entry from the array if available
+  if (changeManagement.serviceAffecting && changeManagement.serviceAffecting.length > 0) {
+    const saId = lookupDropdownId(SERVICE_AFFECTING_IDS, changeManagement.serviceAffecting[0]);
+    if (saId !== undefined) {
+      pushField(customFields, FS_FIELD.SERVICE_AFFECTING, saId);
+    }
+  }
+
+  // Field 95: Other Impact (multiselectdropdown – needs comma-separated numeric IDs)
+  if (changeManagement.otherImpact && changeManagement.otherImpact.length > 0) {
+    const impactIds = changeManagement.otherImpact
+      .map(v => lookupDropdownId(OTHER_IMPACT_IDS, v))
+      .filter((id): id is number => id !== undefined);
+    pushField(customFields, FS_FIELD.OTHER_IMPACT, impactIds.length > 0 ? impactIds.join(",") : "25"); // 25 = None
+  } else {
+    pushField(customFields, FS_FIELD.OTHER_IMPACT, "25"); // Default: None
+  }
+
+  // Field 104: Name of System / Application (singleline)
+  pushField(customFields, FS_FIELD.SYSTEM_NAME, analysis.system);
+
+  // Field 44: Impact Description (dropdown – needs numeric ID)
+  const impactDescId = lookupDropdownId(IMPACT_DESCRIPTION_IDS, changeManagement.impactDescription);
+  if (impactDescId !== undefined) {
+    pushField(customFields, FS_FIELD.IMPACT_DESCRIPTION, impactDescId);
+  }
+
+  // Field 47: Impact Duration in minutes (number)
+  pushField(customFields, FS_FIELD.IMPACT_DURATION_MINS, changeManagement.impactDurationMinutes ?? 0);
+
+  // Field 50: Regions Affected (singleline)
+  pushField(customFields, FS_FIELD.REGIONS_AFFECTED, changeManagement.regionsAffected || "N/A");
+
+  // Field 101: Pre-Checks / Activities (multiline) — raw form input
+  pushField(customFields, FS_FIELD.PRE_CHECKS, analysis.rawPreChecks);
+
+  // Field 53: MOP - Operation Steps (multiline) — raw form input
+  pushField(customFields, FS_FIELD.MOP_BODY, analysis.rawOperationSteps);
+
+  // Field 56: Rollback Plan (multiline) — raw form input
+  pushField(customFields, FS_FIELD.ROLLBACK_PLAN, analysis.rawRollbackSteps);
+
+  // Field 59: Post Change Testing (multiline) — raw form input
+  pushField(customFields, FS_FIELD.POST_CHANGE_TESTING, analysis.rawPostChecks);
+
+  // Field 62: 3rd Party ref (singleline)
+  pushField(customFields, FS_FIELD.THIRD_PARTY_REF, changeManagement.thirdPartyRef || "N/A");
+
+  // Field 65: Will this Change impact Vodacom Roaming subscribers? (dropdown)
+  const roamingId = lookupDropdownId(YES_NO_IDS, changeManagement.impactsRoamingSubscribers);
+  if (roamingId !== undefined) {
+    pushField(customFields, FS_FIELD.IMPACTS_ROAMING, roamingId);
+  }
+
+  // Field 68: Standard Change List (dropdown)
+  const stdChangeId = lookupDropdownId(STANDARD_CHANGE_IDS, changeManagement.standardChangeItem);
+  if (stdChangeId !== undefined) {
+    pushField(customFields, FS_FIELD.STANDARD_CHANGE_LIST, stdChangeId);
+  }
+
+  // Field 71: Has this change been Tested in Pre-Prod? (dropdown)
+  const testedId = lookupDropdownId(YES_NO_IDS, changeManagement.testedInPreProd);
+  if (testedId !== undefined) {
+    pushField(customFields, FS_FIELD.TESTED_IN_PREPROD, testedId);
+  }
+
+  // Field 74: Has this change passed QA? (dropdown)
+  const qaId = lookupDropdownId(YES_NO_IDS, changeManagement.passedQA);
+  pushField(customFields, FS_FIELD.PASSED_QA, qaId ?? 1); // Default: N/A (1)
+
+  // Field 77: Does this change require an API change? (dropdown)
+  const apiChangeId = lookupDropdownId(YES_NO_IDS, changeManagement.requiresAPIChange);
+  pushField(customFields, FS_FIELD.REQUIRES_API_CHANGE, apiChangeId ?? 1); // Default: N/A (1)
+
+  // Field 80: Dev Only - Tech Category (dropdown)
+  const devTechId = lookupDropdownId(DEV_TECH_CATEGORY_IDS, changeManagement.devTechCategory);
+  pushField(customFields, FS_FIELD.DEV_TECH_CATEGORY, devTechId ?? 1); // Default: N/A (1)
+
+  return {
+    type: "email",
+    mailboxId: 8,
+    subject,
+    customer: {
+      email: customerEmail,
+      firstName: customerFirstName,
+    },
+    threads: [
+      {
+        text: bodyLines.join("\n"),
+        type: "customer",
+        customer: {
+          email: customerEmail,
+          firstName: customerFirstName,
+        },
+      },
+    ],
+    imported: false,
+    status: "active",
+    customFields,
+  };
+}

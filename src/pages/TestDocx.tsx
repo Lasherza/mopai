@@ -3,7 +3,7 @@ import { AnalysisResponse } from '@/types/analysis';
 
 const sample: AnalysisResponse = {
   title: 'Sample MOP Test',
-  domain: 'IPCORE',
+  domain: 'IP Core',
   benefitOfChange: 'Reduce latency by 10% across core routers.',
   overallScore: 7.5,
   preChecks: { score: 7.0, findings: ['Check A', 'Check B'], recommendations: ['Rec 1'] },

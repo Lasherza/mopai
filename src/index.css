@@ -97,5 +97,24 @@ All colors MUST be HSL.
 
   body {
     @apply bg-background text-foreground;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+/* Section container styling for form groups */
+@layer components {
+  .form-section {
+    @apply relative rounded-xl border border-border/60 bg-card/40 p-5 pt-4 space-y-4;
+  }
+  .form-section-header {
+    @apply flex items-center gap-2.5 pb-2 mb-1 border-b border-border/40;
+  }
+  .form-section-icon {
+    @apply h-8 w-8 rounded-lg flex items-center justify-center shrink-0;
+  }
+  .form-section-title {
+    @apply text-sm font-semibold uppercase tracking-wide text-foreground/80;
   }
 }

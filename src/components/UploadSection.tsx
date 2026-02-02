@@ -2,6 +2,7 @@ import { useState, useCallback } from "react";
 import { Upload, FileText, Loader2, ClipboardEdit, Settings2, LayoutList, FolderUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -36,6 +37,7 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
     serviceAffecting: ["None"],
     otherImpact: ["None"],
     impactDescription: "No Impact",
+    impactDurationMinutes: 0,
     impactsRoamingSubscribers: "No",
     testedInPreProd: "No",
   });
@@ -86,6 +88,7 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
       serviceAffecting: ["None"],
       otherImpact: ["None"],
       impactDescription: "No Impact",
+      impactDurationMinutes: 0,
       impactsRoamingSubscribers: "No",
       testedInPreProd: "No",
     });
@@ -96,58 +99,40 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
     const hasFileUploaded = !!selectedFile;
     const hasTextPasted = preChecks.trim() || operationSteps.trim() || rollbackSteps.trim() || postChecks.trim();
 
-    if (!title.trim()) {
-      toast({
-        title: "Missing Information",
-        description: "Please enter a title for this change.",
-        variant: "destructive",
-      });
-      return;
-    }
+    // Validate all required fields
+    const requiredChecks: { condition: boolean; message: string }[] = [
+      { condition: !title.trim(), message: "Please enter a title for this change." },
+      { condition: !changeManagement.cmCategory, message: "Please select a CM Category." },
+      { condition: !changeType, message: "Please select a change type." },
+      { condition: !changeManagement.changeStatus, message: "Please select a change status." },
+      { condition: !benefitOfChange.trim(), message: "Please describe the benefit of this change." },
+      { condition: !changeManagement.startDate, message: "Please select a Start Date." },
+      { condition: !changeManagement.startTime, message: "Please enter a Start Time." },
+      { condition: !changeManagement.endDate, message: "Please select an End Date." },
+      { condition: !changeManagement.endTime, message: "Please enter an End Time." },
+      { condition: !systemWorkedOn.trim(), message: "Please specify the system / application / device worked on." },
+      { condition: !changeManagement.implementedBy, message: "Please select who is implementing the change." },
+      { condition: !changeManagement.urgency, message: "Please select an urgency level." },
+      { condition: changeManagement.urgency === "High" || changeManagement.urgency === "Emergency" ? !changeManagement.urgencyReason?.trim() : false, message: "Please explain the urgency reason." },
+      { condition: !changeManagement.serviceAffecting || changeManagement.serviceAffecting.length === 0, message: "Please select at least one service affecting option." },
+      { condition: !changeManagement.impactDescription, message: "Please select an impact description." },
+      { condition: (changeManagement.serviceAffecting || []).some((s) => s !== "None") && changeManagement.impactDescription === "No Impact", message: "A service-affecting change cannot have 'No Impact' as impact description." },
+      { condition: changeManagement.impactDurationMinutes === undefined || changeManagement.impactDurationMinutes === null, message: "Please enter an impact duration (use 0 if none)." },
+      { condition: (changeManagement.serviceAffecting || []).some((s) => s !== "None") && (changeManagement.impactDurationMinutes === 0 || !changeManagement.impactDurationMinutes), message: "A service-affecting change must have an impact duration greater than 0." },
+      { condition: !changeManagement.regionsAffected?.trim(), message: "Please enter the regions affected." },
+      { condition: !changeManagement.impactsRoamingSubscribers, message: "Please select whether this impacts roaming subscribers." },
+      { condition: !changeManagement.thirdPartyRef?.trim(), message: "Please enter a 3rd party reference (or type N/A)." },
+      { condition: changeType === "Standard Change" && !changeManagement.standardChangeItem, message: "Please select a standard change item." },
+      { condition: changeManagement.cmCategory === "Software Engineering" && !changeManagement.testedInPreProd, message: "Please select whether change was tested in pre-prod." },
+      { condition: changeManagement.cmCategory === "Software Engineering" && !changeManagement.passedQA, message: "Please select whether change passed QA." },
+      { condition: changeManagement.cmCategory === "Software Engineering" && !changeManagement.requiresAPIChange, message: "Please select whether an API change is required." },
+      { condition: changeManagement.cmCategory === "Software Engineering" && !changeManagement.devTechCategory, message: "Please select a dev tech category." },
+      { condition: !hasFileUploaded && !hasTextPasted, message: "Please either upload a MOP document or paste text into the sections below." },
+    ];
 
-    if (!changeManagement.cmCategory) {
-      toast({
-        title: "Missing Information",
-        description: "Please select a CM Category.",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    if (!benefitOfChange.trim()) {
-      toast({
-        title: "Missing Information",
-        description: "Please describe the benefit of this change.",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    if (!hasFileUploaded) {
-      if (!changeType) {
-        toast({
-          title: "Missing Information",
-          description: "Please select a change type.",
-          variant: "destructive",
-        });
-        return;
-      }
-
-      if (!systemWorkedOn.trim()) {
-        toast({
-          title: "Missing Information",
-          description: "Please specify the system / application / device worked on.",
-          variant: "destructive",
-        });
-        return;
-      }
-
-      if (!hasTextPasted) {
-        toast({
-          title: "Missing Information",
-          description: "Please either upload a MOP document or paste text into the sections below.",
-          variant: "destructive",
-        });
+    for (const check of requiredChecks) {
+      if (check.condition) {
+        toast({ title: "Missing Information", description: check.message, variant: "destructive" });
         return;
       }
     }
@@ -161,6 +146,25 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
       return;
     }
 
+    // Set defaults for conditionally hidden fields
+    const finalChangeManagement = { ...changeManagement };
+    if (finalChangeManagement.urgency !== "High" && finalChangeManagement.urgency !== "Emergency") {
+      finalChangeManagement.urgencyReason = "N/A";
+    }
+    if (!(finalChangeManagement.serviceAffecting || []).includes("Other")) {
+      finalChangeManagement.otherImpact = ["None"];
+    }
+    if (changeType !== "Standard Change") {
+      finalChangeManagement.standardChangeItem = "Not a Standard Change";
+    }
+    if (finalChangeManagement.cmCategory !== "Software Engineering") {
+      finalChangeManagement.testedInPreProd = "N/A";
+      finalChangeManagement.passedQA = "N/A";
+      finalChangeManagement.requiresAPIChange = "N/A";
+      finalChangeManagement.devTechCategory = "n/a";
+    }
+
+    setChangeManagement(finalChangeManagement);
     setIsAnalyzing(true);
 
     try {
@@ -238,7 +242,7 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
 
       // Call the edge function
       console.log("Calling analyze-mop edge function...", {
-        domain: changeManagement.cmCategory,
+        domain: finalChangeManagement.cmCategory,
         changeType: changeType || "Standard Change",
         fileName,
         contentLength: documentContent.length,
@@ -248,7 +252,7 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
       const { data, error } = await supabase.functions.invoke("analyze-mop", {
         body: {
           documentContent,
-          domain: changeManagement.cmCategory,
+          domain: finalChangeManagement.cmCategory,
           changeType: changeType || "Standard Change",
           fileName,
           benefitOfChange: benefitOfChange.trim(),
@@ -257,17 +261,24 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
       });
 
       console.log("Edge function response:", { data: !!data, error });
-      
+
       if (error) {
         console.error("Edge function error:", error);
         throw new Error(error.message || "Failed to analyze document");
       }
-      
+
       if (!data) {
         throw new Error("No analysis data received from the server");
       }
 
-      const enrichedData = { ...data, changeManagement };
+      const enrichedData = {
+        ...data,
+        changeManagement: finalChangeManagement,
+        rawPreChecks: preChecks.trim(),
+        rawOperationSteps: operationSteps.trim(),
+        rawRollbackSteps: rollbackSteps.trim(),
+        rawPostChecks: postChecks.trim(),
+      };
       onAnalysisComplete(enrichedData, title.trim(), fileName, systemWorkedOn.trim());
       
       toast({
@@ -324,6 +335,25 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
             />
           </div>
 
+          <div className="space-y-2">
+            <Label htmlFor="cmCategory" className="text-sm font-medium">
+              CM Category
+            </Label>
+            <Select
+              value={changeManagement.cmCategory || ""}
+              onValueChange={(v) => setChangeManagement({ ...changeManagement, cmCategory: v as CMCategory })}
+            >
+              <SelectTrigger id="cmCategory" className="w-full bg-background/60">
+                <SelectValue placeholder="Select category..." />
+              </SelectTrigger>
+              <SelectContent>
+                {CM_CATEGORIES.map((c) => (
+                  <SelectItem key={c} value={c}>{c}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="changeType" className="text-sm font-medium">
@@ -378,6 +408,64 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
               className="min-h-[80px] resize-y bg-background/60 focus:bg-background transition-colors"
             />
           </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="startDate" className="text-sm font-medium">
+                Start Date <span className="text-destructive">*</span>
+              </Label>
+              <Input
+                id="startDate"
+                type="date"
+                value={changeManagement.startDate || ""}
+                onChange={(e) => setChangeManagement({ ...changeManagement, startDate: e.target.value })}
+                className="bg-background/60"
+                disabled={isAnalyzing}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="startTime" className="text-sm font-medium">
+                Start Time (hh:mm) <span className="text-destructive">*</span>
+              </Label>
+              <Input
+                id="startTime"
+                type="time"
+                value={changeManagement.startTime || ""}
+                onChange={(e) => setChangeManagement({ ...changeManagement, startTime: e.target.value })}
+                className="bg-background/60"
+                disabled={isAnalyzing}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="endDate" className="text-sm font-medium">
+                End Date <span className="text-destructive">*</span>
+              </Label>
+              <Input
+                id="endDate"
+                type="date"
+                value={changeManagement.endDate || ""}
+                onChange={(e) => setChangeManagement({ ...changeManagement, endDate: e.target.value })}
+                className="bg-background/60"
+                disabled={isAnalyzing}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="endTime" className="text-sm font-medium">
+                End Time (hh:mm) <span className="text-destructive">*</span>
+              </Label>
+              <Input
+                id="endTime"
+                type="time"
+                value={changeManagement.endTime || ""}
+                onChange={(e) => setChangeManagement({ ...changeManagement, endTime: e.target.value })}
+                className="bg-background/60"
+                disabled={isAnalyzing}
+              />
+            </div>
+          </div>
         </div>
 
         {/* ── Section 2: Classification & Assignment ── */}
@@ -404,25 +492,6 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
             </div>
 
             <div className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="cmCategory" className="text-sm font-medium">
-                  CM Category
-                </Label>
-                <Select
-                  value={changeManagement.cmCategory || ""}
-                  onValueChange={(v) => setChangeManagement({ ...changeManagement, cmCategory: v as CMCategory })}
-                >
-                  <SelectTrigger id="cmCategory" className="w-full bg-background/60">
-                    <SelectValue placeholder="Select category..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {CM_CATEGORIES.map((c) => (
-                      <SelectItem key={c} value={c}>{c}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
               <div className="space-y-2">
                 <Label htmlFor="implementedBy" className="text-sm font-medium">
                   Change Implemented By
@@ -605,7 +674,7 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
         <div className="flex gap-3 pt-2">
           <Button
             onClick={handleAnalyze}
-            disabled={!title.trim() || !changeManagement.cmCategory || !benefitOfChange.trim() || (!selectedFile && (!changeType || !systemWorkedOn.trim())) || isAnalyzing}
+            disabled={!title.trim() || !changeManagement.cmCategory || !changeType || !changeManagement.changeStatus || !benefitOfChange.trim() || !changeManagement.startDate || !changeManagement.startTime || !changeManagement.endDate || !changeManagement.endTime || !systemWorkedOn.trim() || !changeManagement.implementedBy || !changeManagement.urgency || !changeManagement.impactDescription || !changeManagement.regionsAffected?.trim() || !changeManagement.impactsRoamingSubscribers || !changeManagement.thirdPartyRef?.trim() || (changeManagement.impactDurationMinutes === undefined || changeManagement.impactDurationMinutes === null) || (!selectedFile && !(preChecks.trim() || operationSteps.trim() || rollbackSteps.trim() || postChecks.trim())) || isAnalyzing}
             className="flex-1 h-12 text-sm font-semibold bg-gradient-to-r from-primary to-secondary hover:opacity-90 transition-all shadow-md hover:shadow-lg rounded-xl"
           >
             {isAnalyzing ? (

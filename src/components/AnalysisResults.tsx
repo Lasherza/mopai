@@ -1,18 +1,75 @@
+import { useState, useEffect } from "react";
 import { Card } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { AlertCircle, CheckCircle2, TrendingUp, Download, FileText, ClipboardList, ChevronDown } from "lucide-react";
+import { AlertCircle, CheckCircle2, TrendingUp, Download, FileText, ClipboardList, ChevronDown, Send, Loader2 } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { AnalysisResponse, ChangeManagementMetadata } from "@/types/analysis";
+import { createFreeScoutTicket, buildTicketFromAnalysis } from "@/lib/freescout";
 import { toast } from "sonner";
+
+const FREESCOUT_MIN_SCORE = 7;
 
 interface AnalysisResultsProps {
   result: AnalysisResponse;
 }
 
 export const AnalysisResults = ({ result }: AnalysisResultsProps) => {
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [ticketSubmitted, setTicketSubmitted] = useState(false);
+  const [showEmailDialog, setShowEmailDialog] = useState(false);
+  const [showBelowThresholdDialog, setShowBelowThresholdDialog] = useState(false);
+  const [submitterEmail, setSubmitterEmail] = useState("");
+
+  const meetsScoreThreshold = result.overallScore >= FREESCOUT_MIN_SCORE;
+
+  // Auto-show the below-threshold dialog when analysis results load with a failing score
+  useEffect(() => {
+    if (!meetsScoreThreshold) {
+      setShowBelowThresholdDialog(true);
+    }
+  }, [result.overallScore]);
+
+  const handleSubmitTicketClick = () => {
+    if (meetsScoreThreshold) {
+      setShowEmailDialog(true);
+    } else {
+      setShowBelowThresholdDialog(true);
+    }
+  };
+
+  const handleTicketSubmit = async () => {
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(submitterEmail)) {
+      toast.error("Please enter a valid email address.");
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const payload = buildTicketFromAnalysis(
+        result,
+        result.changeManagement || {},
+        submitterEmail,
+      );
+      const ticket = await createFreeScoutTicket(payload);
+      setTicketSubmitted(true);
+      setShowEmailDialog(false);
+      toast.success(`Ticket created successfully (ID: ${ticket.id || "N/A"})`);
+    } catch (error) {
+      console.error("FreeScout ticket creation failed:", error);
+      toast.error(error instanceof Error ? error.message : "Failed to create ticket. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const getScoreColor = (score: number) => {
     if (score >= 8) return "text-green-600 dark:text-green-400";
     if (score >= 6) return "text-yellow-600 dark:text-yellow-400";
@@ -482,6 +539,32 @@ export const AnalysisResults = ({ result }: AnalysisResultsProps) => {
               <Download className="h-4 w-4 mr-2" />
               Export PDF
             </Button>
+            {ticketSubmitted ? (
+              <Button disabled variant="outline" size="sm" className="border-green-500 text-green-700 dark:text-green-400">
+                <CheckCircle2 className="h-4 w-4 mr-2" />
+                Ticket Submitted
+              </Button>
+            ) : (
+              <Button
+                onClick={handleSubmitTicketClick}
+                disabled={isSubmitting}
+                size="sm"
+                variant={meetsScoreThreshold ? "default" : "outline"}
+                className={meetsScoreThreshold
+                  ? "bg-green-600 hover:bg-green-700 text-white"
+                  : "border-orange-500 text-orange-700 dark:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-950"
+                }
+              >
+                {isSubmitting ? (
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                ) : meetsScoreThreshold ? (
+                  <Send className="h-4 w-4 mr-2" />
+                ) : (
+                  <AlertCircle className="h-4 w-4 mr-2" />
+                )}
+                Submit Ticket
+              </Button>
+            )}
           </div>
         </div>
 
@@ -556,6 +639,72 @@ export const AnalysisResults = ({ result }: AnalysisResultsProps) => {
           </div>
         </div>
       </Card>
+
+      {/* Email collection dialog for ticket submission */}
+      <Dialog open={showEmailDialog} onOpenChange={setShowEmailDialog}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Submit Ticket to FreeScout</DialogTitle>
+            <DialogDescription>
+              Enter your email address to create a change management ticket for this MOP analysis.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <Label htmlFor="submitter-email">Email Address</Label>
+            <Input
+              id="submitter-email"
+              type="email"
+              placeholder="you@rain.co.za"
+              value={submitterEmail}
+              onChange={(e) => setSubmitterEmail(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") handleTicketSubmit(); }}
+              disabled={isSubmitting}
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowEmailDialog(false)} disabled={isSubmitting}>
+              Cancel
+            </Button>
+            <Button onClick={handleTicketSubmit} disabled={isSubmitting || !submitterEmail.trim()}>
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  Submitting...
+                </>
+              ) : (
+                <>
+                  <Send className="h-4 w-4 mr-2" />
+                  Submit Ticket
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Below threshold alert dialog */}
+      <AlertDialog open={showBelowThresholdDialog} onOpenChange={setShowBelowThresholdDialog}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-orange-600 dark:text-orange-400">
+              <AlertCircle className="h-5 w-5" />
+              MOP Analysis Score Below Threshold
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-sm leading-relaxed">
+              The overall score of <strong>{result.overallScore.toFixed(1)}/10</strong> is below the
+              required minimum of <strong>{FREESCOUT_MIN_SCORE}.0/10</strong>.
+              <br /><br />
+              This change does not meet the technical requirement and score to be submitted to the
+              official rain company ticketing platform. Further work is required as per the
+              recommendations provided in the analysis. Please address the recommendations and
+              resubmit the MOP for analysis.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogAction>Understood</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 };
