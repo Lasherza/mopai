@@ -27,6 +27,50 @@ const CHANGE_TYPES = [
   "CAB Change"
 ] as const;
 
+// Embedded file types from DOCX documents
+const EMBEDDED_FILE_TYPES = [
+  "script",
+  "config",
+  "image",
+  "spreadsheet",
+  "document",
+  "diagram",
+  "other"
+] as const;
+
+const embeddedFileSchema = z.object({
+  name: z.string(),
+  type: z.enum(EMBEDDED_FILE_TYPES as unknown as [string, ...string[]]),
+  size: z.number(),
+});
+
+const embeddedFilesMetadataSchema = z.object({
+  fileCount: z.number(),
+  files: z.array(embeddedFileSchema),
+  hasScripts: z.boolean(),
+  hasConfigs: z.boolean(),
+  hasDiagrams: z.boolean(),
+  hasSpreadsheets: z.boolean(),
+  summary: z.string(),
+}).optional();
+
+const adHocAttachmentSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  type: z.enum(EMBEDDED_FILE_TYPES as unknown as [string, ...string[]]),
+  size: z.number(),
+  content: z.string(),
+  description: z.string().optional(),
+});
+
+const adHocAttachmentsMetadataSchema = z.object({
+  attachmentCount: z.number(),
+  attachments: z.array(adHocAttachmentSchema),
+  hasScripts: z.boolean(),
+  hasConfigs: z.boolean(),
+  summary: z.string(),
+}).optional();
+
 const requestSchema = z.object({
   documentContent: z.string().min(1, "Document content cannot be empty").max(500000, "Document too large (max 500KB)"),
   domain: z.enum(CM_CATEGORIES as unknown as [string, ...string[]], {
@@ -37,7 +81,9 @@ const requestSchema = z.object({
   }),
   fileName: z.string().min(1).max(255),
   benefitOfChange: z.string().max(1000).optional(),
-  systemWorkedOn: z.string().max(500).optional()
+  systemWorkedOn: z.string().max(500).optional(),
+  embeddedFiles: embeddedFilesMetadataSchema,
+  adHocAttachments: adHocAttachmentsMetadataSchema,
 });
 
 // Map CM Category to domain-specific AI context key
@@ -176,8 +222,250 @@ Consider data platform technologies:
   }
 }
 
+// Generate embedded files context for CAB change scoring
+interface EmbeddedFilesMetadata {
+  fileCount: number;
+  files: Array<{ name: string; type: string; size: number }>;
+  hasScripts: boolean;
+  hasConfigs: boolean;
+  hasDiagrams: boolean;
+  hasSpreadsheets: boolean;
+  summary: string;
+}
+
+function getEmbeddedFilesScoringContext(embeddedFiles: EmbeddedFilesMetadata | undefined, changeType: string): string {
+  if (changeType !== "CAB Change") {
+    return "";
+  }
+
+  if (!embeddedFiles || embeddedFiles.fileCount === 0) {
+    return `
+EMBEDDED FILES NOTE:
+This CAB Change document does NOT contain any embedded files (configuration scripts, network diagrams, spreadsheets, etc.).
+For high-risk CAB changes, embedded supporting documentation can improve the quality and completeness of the MOP.
+Consider noting in your recommendations that the author could include:
+- Configuration scripts or command sequences
+- Network topology diagrams
+- Device lists or IP allocation spreadsheets
+- Rollback configuration files
+`;
+  }
+
+  const scoringNotes: string[] = [
+    "\nEMBEDDED FILES SCORING CONTEXT:",
+    `This CAB Change document includes ${embeddedFiles.fileCount} embedded file(s). Consider these in your scoring:`,
+  ];
+
+  if (embeddedFiles.hasScripts) {
+    scoringNotes.push("- SCRIPTS INCLUDED: Configuration scripts are embedded. Verify they match the documented steps. Well-integrated scripts should positively influence the Operation Steps and Rollback Steps scores.");
+  }
+
+  if (embeddedFiles.hasConfigs) {
+    scoringNotes.push("- CONFIG FILES INCLUDED: Configuration files are embedded. Check for completeness and consistency with the procedure. These support better rollback capability.");
+  }
+
+  if (embeddedFiles.hasDiagrams) {
+    scoringNotes.push("- DIAGRAMS/IMAGES INCLUDED: Network diagrams or topology images are embedded. These help clarify the change scope and should positively influence the Pre-Checks section score.");
+  }
+
+  if (embeddedFiles.hasSpreadsheets) {
+    scoringNotes.push("- SPREADSHEETS INCLUDED: Data files (possibly device lists, IP plans, or impact matrices) are embedded. These support planning and rollback procedures.");
+  }
+
+  scoringNotes.push("");
+  scoringNotes.push("SCORING ADJUSTMENT FOR EMBEDDED FILES:");
+  scoringNotes.push("The presence of well-organized supporting files should positively influence scores:");
+  scoringNotes.push("- Scripts that match operation steps: +0.5 to Operation Steps score");
+  scoringNotes.push("- Rollback configs/scripts included: +0.5 to Rollback Steps score");
+  scoringNotes.push("- Network diagrams clarifying scope: +0.5 to Pre-Checks score");
+  scoringNotes.push("- Device lists or verification data: +0.5 to Post-Checks score");
+  scoringNotes.push("These adjustments are guidelines — apply professional judgment based on the quality and relevance of the embedded files.");
+
+  return scoringNotes.join("\n");
+}
+
+// Generate ad-hoc attachments context for scoring (applies to all change types)
+interface AdHocAttachmentsMetadata {
+  attachmentCount: number;
+  attachments: Array<{ id: string; name: string; type: string; size: number; content: string; description?: string }>;
+  hasScripts: boolean;
+  hasConfigs: boolean;
+  summary: string;
+}
+
+function getAdHocAttachmentsScoringContext(adHocAttachments: AdHocAttachmentsMetadata | undefined): string {
+  if (!adHocAttachments || adHocAttachments.attachmentCount === 0) {
+    return "";
+  }
+
+  const scoringNotes: string[] = [
+    "\n" + "=".repeat(80),
+    "AD-HOC ATTACHMENTS ANALYSIS REQUIREMENTS",
+    "=".repeat(80),
+    `\nThis MOP includes ${adHocAttachments.attachmentCount} uploaded attachment file(s):`,
+  ];
+
+  adHocAttachments.attachments.forEach((att, idx) => {
+    scoringNotes.push(`  ${idx + 1}. ${att.name} (${att.type}, ${(att.size / 1024).toFixed(2)} KB)`);
+  });
+
+  scoringNotes.push("");
+  scoringNotes.push("UNDERSTANDING MOP DOCUMENT STRUCTURE:");
+  scoringNotes.push("━".repeat(80));
+  scoringNotes.push("The MOP document follows a standard template with these sections:");
+  scoringNotes.push("  • Pre-Checks: Typically section 3.1 or earlier sections before operation steps");
+  scoringNotes.push("  • Operation Steps: Section 3.2 'Operation Steps for Change' (table with columns: No, General Procedure, Procedure/Action, Owner, Start Time/Date)");
+  scoringNotes.push("  • Rollback Steps: Section 3.4 'Rollback steps for Change' (similar table structure)");
+  scoringNotes.push("  • Post-Checks: Section 3.5 'Post Checks, Tests and Verification' (table with columns: No, Operation Item, Operation Method, Owner)");
+  scoringNotes.push("  • Note: Section 3.3 'Potential Risks and Mitigation Plan' is separate from rollback");
+  scoringNotes.push("");
+  scoringNotes.push("CRITICAL ANALYSIS WORKFLOW:");
+  scoringNotes.push("━".repeat(80));
+  scoringNotes.push("");
+  scoringNotes.push("STEP 1: SCAN FOR ATTACHMENT REFERENCES");
+  scoringNotes.push("  • Scan ALL MOP sections including tables for references to attachments");
+  scoringNotes.push("  • In table-based sections, check 'Procedure/Action' and 'Operation Method' columns carefully");
+  scoringNotes.push("  • Look for ANY references to attachments, including:");
+  scoringNotes.push("    - Explicit mentions: 'attached script', 'see attachment', 'refer to attached file', 'run attached'");
+  scoringNotes.push("    - File name mentions: Any mention of the attachment filenames listed above");
+  scoringNotes.push("    - Implicit references: 'attached configuration', 'included script', 'provided diagram', 'execute attached'");
+  scoringNotes.push("    - Generic references: 'attached', 'see file', 'refer to config', 'run script', 'use script'");
+  scoringNotes.push("    - Action verbs + implicit attachment: 'execute', 'run', 'apply', 'load' (when referring to files)");
+  scoringNotes.push("");
+  scoringNotes.push("STEP 2: MAP REFERENCES TO SECTIONS");
+  scoringNotes.push("  • For EACH attachment reference found, identify which MOP section it appears in:");
+  scoringNotes.push("    - Pre-Checks (Section 3.1 or earlier): Baseline configs, topology diagrams, device lists");
+  scoringNotes.push("    - Operation Steps (Section 3.2): Implementation scripts, config files, commands, procedures");
+  scoringNotes.push("    - Rollback Steps (Section 3.4): Rollback scripts, backup configs, restore procedures");
+  scoringNotes.push("    - Post-Checks (Section 3.5): Verification scripts, test configs, validation data, check commands");
+  scoringNotes.push("");
+  scoringNotes.push("STEP 3: CROSS-REFERENCE WITH ACTUAL ATTACHMENT CONTENT");
+  scoringNotes.push("  • The attachment content is included in the 'AD-HOC ATTACHMENTS SECTION' at the end of the document");
+  scoringNotes.push("  • For each reference found in the tables, locate the corresponding attachment");
+  scoringNotes.push("  • Verify the attachment content actually supports what the MOP procedure describes");
+  scoringNotes.push("");
+  scoringNotes.push("  EXAMPLE WORKFLOW:");
+  scoringNotes.push("  ┌─ If Operation Steps table (Section 3.2) row 1 says:");
+  scoringNotes.push("  │  'Procedure/Action: Execute attached config_update.sh to update BGP configuration'");
+  scoringNotes.push("  ├─ Then scroll to AD-HOC ATTACHMENTS SECTION");
+  scoringNotes.push("  ├─ Find 'ATTACHMENT: config_update.sh'");
+  scoringNotes.push("  ├─ Read the script content");
+  scoringNotes.push("  └─ Verify: Does it actually update BGP configuration? Is syntax correct? Error handling?");
+  scoringNotes.push("");
+  scoringNotes.push("  ┌─ If Rollback Steps table (Section 3.4) says:");
+  scoringNotes.push("  │  'Procedure/Action: Run rollback script (attached)'");
+  scoringNotes.push("  ├─ Look for ANY attachment with 'rollback' in the name OR a script that reverses operations");
+  scoringNotes.push("  ├─ If found, verify it actually performs rollback");
+  scoringNotes.push("  └─ If NOT found, flag as CRITICAL GAP in findings and reduce Rollback score by 1.0");
+  scoringNotes.push("");
+  scoringNotes.push("STEP 4: EVALUATE ATTACHMENT QUALITY AND INTEGRATION");
+  scoringNotes.push("  Assess each attachment based on:");
+  scoringNotes.push("  ✓ ALIGNMENT: Does the attachment content match what the MOP describes?");
+  scoringNotes.push("  ✓ COMPLETENESS: Is the attachment complete and functional?");
+  scoringNotes.push("  ✓ QUALITY: For scripts - proper error handling, comments, validation?");
+  scoringNotes.push("  ✓ QUALITY: For configs - syntactically correct, appropriate for the system?");
+  scoringNotes.push("  ✓ INTEGRATION: Is the attachment well-integrated into the procedure or just mentioned?");
+  scoringNotes.push("");
+
+  if (adHocAttachments.hasScripts) {
+    scoringNotes.push("SCRIPT ATTACHMENT ANALYSIS CHECKLIST:");
+    scoringNotes.push("━".repeat(80));
+    scoringNotes.push("When you find script attachments referenced in the MOP, evaluate:");
+    scoringNotes.push("  1. SYNTAX & CORRECTNESS");
+    scoringNotes.push("     • Is the script syntactically valid for its language (bash, python, powershell, etc.)?");
+    scoringNotes.push("     • Are there obvious syntax errors or issues?");
+    scoringNotes.push("  2. ERROR HANDLING");
+    scoringNotes.push("     • Does the script include error handling (try/catch, exit codes, error checks)?");
+    scoringNotes.push("     • Does it validate prerequisites before executing critical operations?");
+    scoringNotes.push("  3. ALIGNMENT WITH MOP STEPS");
+    scoringNotes.push("     • Does the script do what the MOP section describes?");
+    scoringNotes.push("     • Are the commands in the script consistent with the documented procedure?");
+    scoringNotes.push("  4. COMPLETENESS");
+    scoringNotes.push("     • Is the script complete or are there TODOs/placeholders/incomplete sections?");
+    scoringNotes.push("  5. ROLLBACK PAIRING");
+    scoringNotes.push("     • If an operation script is provided, is there a corresponding rollback script?");
+    scoringNotes.push("     • If rollback is mentioned, does an attachment support it?");
+    scoringNotes.push("");
+  }
+
+  if (adHocAttachments.hasConfigs) {
+    scoringNotes.push("CONFIG FILE ATTACHMENT ANALYSIS CHECKLIST:");
+    scoringNotes.push("━".repeat(80));
+    scoringNotes.push("When you find config attachments referenced in the MOP, evaluate:");
+    scoringNotes.push("  1. SYNTAX & VALIDITY");
+    scoringNotes.push("     • Is the config file syntactically correct (YAML, JSON, XML, INI, etc.)?");
+    scoringNotes.push("     • Are there syntax errors or malformed structures?");
+    scoringNotes.push("  2. PLATFORM APPROPRIATENESS");
+    scoringNotes.push("     • Is this config appropriate for the system/device being changed?");
+    scoringNotes.push("     • Do the config parameters match the system type (router, server, etc.)?");
+    scoringNotes.push("  3. ALIGNMENT WITH CHANGE DESCRIPTION");
+    scoringNotes.push("     • Does the config implement what the 'Benefit of Change' describes?");
+    scoringNotes.push("     • Are the config changes consistent with the MOP sections?");
+    scoringNotes.push("  4. BACKUP/ROLLBACK CONFIGS");
+    scoringNotes.push("     • If a new config is provided, is a backup/rollback version also included?");
+    scoringNotes.push("     • Can the change be reversed using the provided configs?");
+    scoringNotes.push("");
+  }
+
+  scoringNotes.push("SCORING IMPACT OF ATTACHMENTS:");
+  scoringNotes.push("━".repeat(80));
+  scoringNotes.push("Apply the following scoring adjustments based on attachment quality and integration:");
+  scoringNotes.push("");
+  scoringNotes.push("POSITIVE IMPACT (Increase section scores by up to +1.0 per section):");
+  scoringNotes.push("  • Well-integrated scripts that match documented steps: +0.5 to +1.0 to Operation Steps");
+  scoringNotes.push("  • Complete rollback scripts/configs provided: +0.5 to +1.0 to Rollback Steps");
+  scoringNotes.push("  • Quality scripts with error handling and validation: +0.5 to Operation Steps");
+  scoringNotes.push("  • Pre-validation scripts or baseline configs: +0.5 to Pre-Checks");
+  scoringNotes.push("  • Verification scripts or test configs: +0.5 to Post-Checks");
+  scoringNotes.push("  • Diagrams/documentation that clarify scope: +0.5 to Pre-Checks");
+  scoringNotes.push("");
+  scoringNotes.push("NEGATIVE IMPACT (Note in findings, may reduce scores):");
+  scoringNotes.push("  • Attachments referenced but content doesn't match description: Flag in findings");
+  scoringNotes.push("  • Scripts with syntax errors or missing error handling: Note in findings, reduce Op Steps by 0.5");
+  scoringNotes.push("  • Incomplete or placeholder scripts: Note in findings, reduce relevant section by 0.5");
+  scoringNotes.push("  • Config files with syntax errors: Note in findings, reduce relevant section by 0.5");
+  scoringNotes.push("  • Missing rollback scripts when operation scripts provided: Note in findings, reduce Rollback by 1.0");
+  scoringNotes.push("  • Attachments mentioned but not actually uploaded: Flag as critical gap, reduce by 1.0");
+  scoringNotes.push("");
+  scoringNotes.push("NEUTRAL (No score change, but acknowledge in findings):");
+  scoringNotes.push("  • Attachments provided but not referenced in MOP: Mention in findings as unused");
+  scoringNotes.push("  • Binary files where content can't be verified: Note limitation in findings");
+  scoringNotes.push("");
+  scoringNotes.push("=".repeat(80));
+  scoringNotes.push("MANDATORY FINDINGS DOCUMENTATION:");
+  scoringNotes.push("━".repeat(80));
+  scoringNotes.push("For EACH section (Pre-Checks, Operation Steps, Rollback Steps, Post-Checks), you MUST:");
+  scoringNotes.push("");
+  scoringNotes.push("1. STATE whether attachments are referenced in that section");
+  scoringNotes.push("   Example finding: 'Operation Steps references attached script config_update.sh in row 2'");
+  scoringNotes.push("");
+  scoringNotes.push("2. IF REFERENCED: Provide specific finding about the attachment");
+  scoringNotes.push("   ✓ Good example: 'Reviewed attached config_update.sh - script is syntactically correct,");
+  scoringNotes.push("     includes error handling, and matches the BGP update procedure described in row 2.'");
+  scoringNotes.push("   ✗ Bad example: 'Attachments were reviewed.' (too vague)");
+  scoringNotes.push("");
+  scoringNotes.push("3. IF NOT REFERENCED: State this clearly");
+  scoringNotes.push("   Example: 'Pre-Checks section does not reference any attachments.'");
+  scoringNotes.push("");
+  scoringNotes.push("4. MENTION IN RECOMMENDATIONS if attachments could improve a section");
+  scoringNotes.push("   Example: 'Consider including a pre-validation script to automate health checks.'");
+  scoringNotes.push("");
+  scoringNotes.push("5. ADJUST SCORES based on attachment quality");
+  scoringNotes.push("   - If attachment matches and is high quality: Increase score by +0.5 to +1.0");
+  scoringNotes.push("   - If attachment is referenced but missing/poor: Decrease score by -0.5 to -1.0");
+  scoringNotes.push("   - Document score adjustments in findings: 'Score increased by +0.5 due to quality rollback script'");
+  scoringNotes.push("");
+  scoringNotes.push("=".repeat(80));
+  scoringNotes.push("CRITICAL: Do NOT give generic attachment findings. You must name specific files and");
+  scoringNotes.push("describe what you found in each one. If you cannot find an attachment that is");
+  scoringNotes.push("referenced, explicitly state this as a CRITICAL GAP.");
+  scoringNotes.push("=".repeat(80));
+
+  return scoringNotes.join("\n");
+}
+
 // Build the full system prompt with change-type-specific behavior baked in
-function buildSystemPrompt(changeType: string, domain: string, domainContext: string, systemContext: string, systemWorkedOn?: string): string {
+function buildSystemPrompt(changeType: string, domain: string, domainContext: string, systemContext: string, systemWorkedOn?: string, embeddedFilesContext?: string, adHocAttachmentsContext?: string): string {
   const domainLabel = domain;
 
   // Common preamble for all change types
@@ -187,7 +475,8 @@ You are reviewing a MOP for the ${domainLabel} domain.${systemContext}
 
 ${domainContext}
 
-Also consider the stated Benefit of Change (if provided) when assessing risks.`;
+Also consider the stated Benefit of Change (if provided) when assessing risks.
+${adHocAttachmentsContext || ''}`;
 
   if (changeType === "Standard Change") {
     return `${preamble}
@@ -264,9 +553,11 @@ SCORING CALIBRATION (0-10 scale):
 IMPORTANT SCORING GUIDANCE:
 - A typical MOP submitted for CAB review should score 5-8 depending on quality.
 - Do NOT default to low scores. A MOP that has the right structure, covers the key steps, and includes some rollback plan deserves at least a 5-6 even if details could be improved.
+- A rollback section that uses a platform-native configuration rollback mechanism (e.g. 'rollback configuration last commitID', 'commit confirmed', vendor-native config restore) is a VALID and COMPLETE rollback strategy. Score it no lower than 8.0.
 - Only give 0-2 if a section is literally missing or contains dangerously wrong information.
 - Score based on what IS documented — acknowledge effort and good practices before noting gaps.
 - Be specific about what would raise the score — give the author a clear path to improvement.
+${embeddedFilesContext || ''}
 
 OUTPUT REQUIREMENTS:
 - Findings: 4-8 per section. Flag genuine issues — documentation gaps, unclear steps, missing verifications, potential failure points. Also acknowledge strengths.
@@ -284,6 +575,7 @@ SECTION-SPECIFIC GUIDANCE for ${domainLabel}:
 1. Pre-Checks: Health checks, backups, baseline metrics, neighbor/peer status, capacity verification${systemWorkedOn ? ` (specific to ${systemWorkedOn})` : ''}
 2. Operation Steps: Staged rollout, verification after each step, explicit commands, expected outputs, timing${systemWorkedOn ? ` (specific to ${systemWorkedOn})` : ''}
 3. Rollback Steps: Exact reversal commands, state restoration, service recovery, alarm clearance, time-to-recover${systemWorkedOn ? ` (specific to ${systemWorkedOn})` : ''}
+   IMPORTANT ROLLBACK SCORING RULE: If the rollback method uses a platform-appropriate configuration rollback mechanism such as 'rollback configuration last commitID', 'rollback configuration', 'load override', 'commit confirmed', or similar vendor-native config restore commands (e.g. Juniper rollback, Nokia admin rollback, Cisco configure replace, Huawei rollback configuration), this is a VALID and COMPLETE rollback approach for that platform. Score the rollback section no lower than 8.0 when such a mechanism is present and clearly documented, even if no additional manual reversal commands are listed — the platform handles the state restoration.
 4. Post-Checks: Service KPIs, end-to-end connectivity, subscriber impact, monitoring dashboards${systemWorkedOn ? ` (specific to ${systemWorkedOn})` : ''}`;
 }
 
@@ -299,11 +591,22 @@ function buildUserPrompt(changeType: string, domain: string, fileName: string, b
 
 ${changeTypeLabel}
 
-Identify and evaluate these four sections in the document (they may not be clearly labeled):
-1. Pre-Checks — validation steps before implementation
-2. Operation Steps — main implementation procedures
-3. Rollback Steps — recovery procedures if issues occur
-4. Post-Checks — verification steps after implementation
+DOCUMENT STRUCTURE GUIDE:
+The MOP follows a standard template with these sections (look for these specific section numbers):
+1. Pre-Checks — Typically section 3.1 or earlier sections with health checks, prerequisites, baseline validations
+2. Operation Steps — Section 3.2 "Operation Steps for Change" (table format with columns: No, General Procedure, Procedure/Action, Owner, Start Time/Date)
+3. Rollback Steps — Section 3.4 "Rollback steps for Change" (table format with similar columns)
+4. Post-Checks — Section 3.5 "Post Checks, Tests and Verification" (table format with columns: No, Operation Item, Operation Method, Owner)
+
+IMPORTANT: Section 3.3 "Potential Risks and Mitigation Plan" is NOT the rollback section - it's separate risk documentation.
+
+ATTACHMENT ANALYSIS:
+If the document contains an "AD-HOC ATTACHMENTS SECTION" at the end, you MUST:
+- Scan the Procedure/Action and Operation Method columns in the tables above for references to attached files
+- Look for words like "attached", "see attachment", filename mentions, "run script", "execute", "apply config"
+- Cross-reference these mentions with the actual attachment content provided
+- Evaluate if attachments match what the procedures describe
+- Include specific findings about attachment quality and integration in your analysis
 
 If a section is missing or cannot be identified, score it low but not automatically zero — check if the content appears elsewhere in the document under a different heading.
 
@@ -360,7 +663,8 @@ serve(async (req) => {
       changeType: requestBody.changeType,
       fileName: requestBody.fileName,
       contentLength: requestBody.documentContent?.length || 0,
-      benefit: requestBody.benefitOfChange ? requestBody.benefitOfChange.substring(0, 200) : undefined
+      benefit: requestBody.benefitOfChange ? requestBody.benefitOfChange.substring(0, 200) : undefined,
+      embeddedFilesCount: requestBody.embeddedFiles?.fileCount || 0,
     });
 
     const validationResult = requestSchema.safeParse(requestBody);
@@ -376,8 +680,13 @@ serve(async (req) => {
       );
     }
 
-    const { documentContent, domain, changeType, fileName, benefitOfChange, systemWorkedOn } = validationResult.data;
-    console.log("Validation passed, processing document", { domain, changeType });
+    const { documentContent, domain, changeType, fileName, benefitOfChange, systemWorkedOn, embeddedFiles, adHocAttachments } = validationResult.data;
+    console.log("Validation passed, processing document", {
+      domain,
+      changeType,
+      embeddedFilesCount: embeddedFiles?.fileCount || 0,
+      adHocAttachmentsCount: adHocAttachments?.attachmentCount || 0,
+    });
 
     const ANTHROPIC_API_KEY = Deno.env.get("ANTHROPIC_API_KEY");
     if (!ANTHROPIC_API_KEY) {
@@ -393,8 +702,14 @@ serve(async (req) => {
     const domainContext = getDomainSpecificContext(domainKey);
     const systemContext = systemWorkedOn ? `\nThe specific system/application/device being worked on is: ${systemWorkedOn}` : '';
 
+    // Generate embedded files scoring context for CAB changes
+    const embeddedFilesContext = getEmbeddedFilesScoringContext(embeddedFiles, changeType);
+
+    // Generate ad-hoc attachments scoring context (applies to all change types)
+    const adHocAttachmentsContext = getAdHocAttachmentsScoringContext(adHocAttachments);
+
     // Build change-type-specific prompts and scoring guidance
-    const systemPrompt = buildSystemPrompt(changeType, domain, domainContext, systemContext, systemWorkedOn);
+    const systemPrompt = buildSystemPrompt(changeType, domain, domainContext, systemContext, systemWorkedOn, embeddedFilesContext, adHocAttachmentsContext);
     const userPrompt = buildUserPrompt(changeType, domain, fileName, benefitOfChange, systemWorkedOn, documentContent);
     const scoring = getScoringGuidance(changeType);
 

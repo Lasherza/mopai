@@ -111,7 +111,7 @@ const Index = () => {
               MOP Analysis Agent
             </h1>
             <p className="text-lg text-muted-foreground max-w-3xl mx-auto animate-in fade-in slide-in-from-bottom-5 duration-700 delay-150">
-              AI-powered Method of Procedure analysis for Telco Change Enablement.
+              AI-powered Method of Procedure analysis.
               Upload your MOP document and receive comprehensive scoring and recommendations.
             </p>
           </div>

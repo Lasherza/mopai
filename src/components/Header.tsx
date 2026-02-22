@@ -11,7 +11,6 @@ export const Header = () => {
             </div>
             <div>
               <h1 className="text-xl font-bold text-foreground">MOP Analyzer</h1>
-              <p className="text-xs text-muted-foreground">ITIL 4 Change Enablement</p>
             </div>
           </div>
           <div className="flex items-center gap-4">

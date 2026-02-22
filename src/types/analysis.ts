@@ -4,6 +4,50 @@ export interface SectionScore {
   recommendations: string[];
 }
 
+// Embedded file types found in DOCX documents
+export type EmbeddedFileType =
+  | "script"      // .sh, .bat, .ps1, .py
+  | "config"      // .cfg, .conf, .ini, .yaml, .yml, .json, .xml
+  | "image"       // .png, .jpg, .jpeg, .gif, .bmp, .svg
+  | "spreadsheet" // .xlsx, .csv, .xls
+  | "document"    // .pdf, .doc, .docx
+  | "diagram"     // .vsdx, .drawio
+  | "other";
+
+export interface EmbeddedFileInfo {
+  name: string;
+  type: EmbeddedFileType;
+  size: number;
+}
+
+export interface EmbeddedFilesMetadata {
+  fileCount: number;
+  files: EmbeddedFileInfo[];
+  hasScripts: boolean;
+  hasConfigs: boolean;
+  hasDiagrams: boolean;
+  hasSpreadsheets: boolean;
+  summary: string;
+}
+
+// Ad-hoc attachments that can be uploaded separately
+export interface AdHocAttachment {
+  id: string;
+  name: string;
+  type: EmbeddedFileType;
+  size: number;
+  content: string; // Base64 or text content
+  description?: string; // Optional user description
+}
+
+export interface AdHocAttachmentsMetadata {
+  attachmentCount: number;
+  attachments: AdHocAttachment[];
+  hasScripts: boolean;
+  hasConfigs: boolean;
+  summary: string;
+}
+
 export const CHANGE_TYPES = [
   "Standard Change",
   "Work Order",
@@ -31,6 +75,8 @@ export interface AnalysisResponse {
   rawOperationSteps?: string;
   rawRollbackSteps?: string;
   rawPostChecks?: string;
+  embeddedFiles?: EmbeddedFilesMetadata;
+  adHocAttachments?: AdHocAttachmentsMetadata;
 }
 
 // Change Management dropdown options

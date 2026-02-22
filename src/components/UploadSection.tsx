@@ -1,5 +1,5 @@
 import { useState, useCallback } from "react";
-import { Upload, FileText, Loader2, ClipboardEdit, Settings2, LayoutList, FolderUp, AlertTriangle } from "lucide-react";
+import { Upload, FileText, Loader2, ClipboardEdit, Settings2, LayoutList, FolderUp, AlertTriangle, Paperclip, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
-import { CHANGE_TYPES, ChangeType, AnalysisResponse, ChangeManagementMetadata, CHANGE_STATUSES, CM_CATEGORIES, IMPLEMENTERS, STANDARD_CHANGE_LIST_OPTIONS, ChangeStatus, CMCategory, Implementer, StandardChangeItem, UrgencyLevel, URGENCY_LEVELS } from "@/types/analysis";
+import { CHANGE_TYPES, ChangeType, AnalysisResponse, ChangeManagementMetadata, CHANGE_STATUSES, CM_CATEGORIES, IMPLEMENTERS, STANDARD_CHANGE_LIST_OPTIONS, ChangeStatus, CMCategory, Implementer, StandardChangeItem, UrgencyLevel, URGENCY_LEVELS, EmbeddedFilesMetadata, AdHocAttachment, AdHocAttachmentsMetadata, EmbeddedFileType } from "@/types/analysis";
 import { ChangeManagementFields } from "@/components/ChangeManagementFields";
 import {
   AlertDialog,
@@ -19,7 +19,66 @@ import {
   AlertDialogDescription,
   AlertDialogAction,
 } from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
 import mammoth from "mammoth";
+import { extractEmbeddedFiles, formatEmbeddedFilesForAnalysis, EmbeddedFilesResult } from "@/lib/docx-embedded";
+
+// Helper function to determine file type from filename
+function determineFileType(filename: string): EmbeddedFileType {
+  const ext = filename.toLowerCase().split('.').pop() || '';
+
+  // Scripts
+  if (['sh', 'bat', 'ps1', 'py', 'pl', 'rb', 'js', 'ts'].includes(ext)) return 'script';
+
+  // Configs
+  if (['cfg', 'conf', 'ini', 'yaml', 'yml', 'json', 'xml', 'toml', 'properties'].includes(ext)) return 'config';
+
+  // Images
+  if (['png', 'jpg', 'jpeg', 'gif', 'bmp', 'svg', 'webp'].includes(ext)) return 'image';
+
+  // Spreadsheets
+  if (['xlsx', 'xls', 'csv', 'ods'].includes(ext)) return 'spreadsheet';
+
+  // Documents
+  if (['pdf', 'doc', 'docx', 'txt', 'md', 'rtf'].includes(ext)) return 'document';
+
+  // Diagrams
+  if (['vsdx', 'drawio', 'dia'].includes(ext)) return 'diagram';
+
+  return 'other';
+}
+
+// Helper function to read file as base64 or text
+async function readFileContent(file: File): Promise<string> {
+  const fileType = determineFileType(file.name);
+
+  // For text-based files, read as text
+  if (['script', 'config', 'document'].includes(fileType)) {
+    try {
+      const text = await file.text();
+      if (text && text.trim().length > 0) {
+        return text;
+      }
+      // If text is empty, fall through to base64
+    } catch {
+      // If text read fails, fall back to base64
+    }
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = () => reject(new Error(`Failed to read file: ${file.name}`));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  // For binary files (images, spreadsheets, diagrams, etc.), read as base64
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(new Error(`Failed to read file: ${file.name}`));
+    reader.readAsDataURL(file);
+  });
+}
 
 interface UploadSectionProps {
   onAnalysisComplete: (result: AnalysisResponse, title: string, fileName: string, system: string) => void;
@@ -52,6 +111,8 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
   });
   const [schedulingRuleOpen, setSchedulingRuleOpen] = useState(false);
   const [schedulingRuleMessage, setSchedulingRuleMessage] = useState("");
+  const [embeddedFilesResult, setEmbeddedFilesResult] = useState<EmbeddedFilesResult | null>(null);
+  const [adHocAttachments, setAdHocAttachments] = useState<AdHocAttachment[]>([]);
   const { toast } = useToast();
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
@@ -64,23 +125,110 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
     setIsDragging(false);
   }, []);
 
+  // Extract embedded files when a DOCX is selected
+  const processFileForEmbedded = useCallback(async (file: File) => {
+    setSelectedFile(file);
+    onFileSelect?.(file.name);
+    setEmbeddedFilesResult(null);
+
+    // Extract embedded files for DOCX files regardless of change type
+    const fileNameLower = file.name.toLowerCase();
+    if (fileNameLower.endsWith('.docx') || fileNameLower.endsWith('.doc')) {
+      try {
+        const arrayBuffer = await file.arrayBuffer();
+        const result = await extractEmbeddedFiles(arrayBuffer);
+        setEmbeddedFilesResult(result);
+        if (result.files.length > 0) {
+          console.log("Embedded files preview:", result.summary);
+        }
+      } catch (err) {
+        console.warn("Could not preview embedded files:", err);
+      }
+    }
+  }, [onFileSelect]);
+
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     setIsDragging(false);
-    
+
     const file = e.dataTransfer.files[0];
     if (file) {
-      setSelectedFile(file);
-      onFileSelect?.(file.name);
+      processFileForEmbedded(file);
     }
-  }, [onFileSelect]);
+  }, [processFileForEmbedded]);
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      setSelectedFile(file);
-      onFileSelect?.(file.name);
+      processFileForEmbedded(file);
     }
+  };
+
+  const handleAdHocAttachmentSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    const newAttachments: AdHocAttachment[] = [];
+    const skippedFiles: string[] = [];
+
+    for (const file of files) {
+      // Check file size (max 10MB per file)
+      if (file.size > 10 * 1024 * 1024) {
+        toast({
+          title: "File Too Large",
+          description: `${file.name} exceeds 10MB limit and will be skipped.`,
+          variant: "destructive",
+        });
+        skippedFiles.push(file.name);
+        continue;
+      }
+
+      try {
+        const content = await readFileContent(file);
+        const fileType = determineFileType(file.name);
+
+        newAttachments.push({
+          id: `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+          name: file.name,
+          type: fileType,
+          size: file.size,
+          content,
+        });
+      } catch (error) {
+        console.error(`Error reading file ${file.name}:`, error);
+        toast({
+          title: "File Read Failed",
+          description: `Could not read ${file.name}. It will be skipped.`,
+          variant: "destructive",
+        });
+        skippedFiles.push(file.name);
+      }
+    }
+
+    if (newAttachments.length > 0) {
+      setAdHocAttachments((prev) => [...prev, ...newAttachments]);
+      toast({
+        title: "Attachments Added",
+        description: `Added ${newAttachments.length} file(s) for analysis.`,
+      });
+    } else if (skippedFiles.length > 0) {
+      toast({
+        title: "No Files Added",
+        description: `All selected files were skipped due to errors or size limits.`,
+        variant: "destructive",
+      });
+    }
+
+    // Reset the input
+    e.target.value = "";
+  };
+
+  const handleRemoveAttachment = (id: string) => {
+    setAdHocAttachments((prev) => prev.filter((att) => att.id !== id));
+    toast({
+      title: "Attachment Removed",
+      description: "The attachment has been removed.",
+    });
   };
 
   const handleClear = () => {
@@ -93,6 +241,8 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
     setPostChecks("");
     setBenefitOfChange("");
     setSystemWorkedOn("");
+    setEmbeddedFilesResult(null);
+    setAdHocAttachments([]);
     setChangeManagement({
       changeStatus: "New",
       urgency: "Low",
@@ -157,50 +307,53 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
       return;
     }
 
-    // Scheduling rule: Low/Medium urgency tickets must have a start date/time at least 24 hours from now
-    if (
-      (changeManagement.urgency === "Low" || changeManagement.urgency === "Medium") &&
-      changeManagement.startDate &&
-      changeManagement.startTime
-    ) {
-      const scheduledStart = new Date(`${changeManagement.startDate}T${changeManagement.startTime}`);
-      const now = new Date();
-      const twentyFourHoursFromNow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    // Scheduling rules are waived for Standard Changes
+    if (changeType !== "Standard Change") {
+      // Scheduling rule: Low/Medium urgency tickets must have a start date/time at least 24 hours from now
+      if (
+        (changeManagement.urgency === "Low" || changeManagement.urgency === "Medium") &&
+        changeManagement.startDate &&
+        changeManagement.startTime
+      ) {
+        const scheduledStart = new Date(`${changeManagement.startDate}T${changeManagement.startTime}`);
+        const now = new Date();
+        const twentyFourHoursFromNow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
 
-      if (scheduledStart < twentyFourHoursFromNow) {
-        const formattedMinStart = twentyFourHoursFromNow.toLocaleString(undefined, {
-          dateStyle: "medium",
-          timeStyle: "short",
-        });
-        setSchedulingRuleMessage(
-          `Scheduling Rule Violation: Changes with "${changeManagement.urgency}" urgency cannot be scheduled within 24 hours of the current time. ` +
-          `Your selected start date/time is too soon.\n\n` +
-          `Please select a start date/time after ${formattedMinStart}, or change the urgency level to "High" or "Emergency" if this change is time-critical.`
-        );
-        setSchedulingRuleOpen(true);
-        return;
+        if (scheduledStart < twentyFourHoursFromNow) {
+          const formattedMinStart = twentyFourHoursFromNow.toLocaleString(undefined, {
+            dateStyle: "medium",
+            timeStyle: "short",
+          });
+          setSchedulingRuleMessage(
+            `Scheduling Rule Violation: Changes with "${changeManagement.urgency}" urgency cannot be scheduled within 24 hours of the current time. ` +
+            `Your selected start date/time is too soon.\n\n` +
+            `Please select a start date/time after ${formattedMinStart}, or change the urgency level to "High" or "Emergency" if this change is time-critical.`
+          );
+          setSchedulingRuleOpen(true);
+          return;
+        }
       }
-    }
 
-    // Scheduling rule: End date/time must not be before start date/time
-    if (
-      changeManagement.startDate &&
-      changeManagement.startTime &&
-      changeManagement.endDate &&
-      changeManagement.endTime
-    ) {
-      const scheduledStart = new Date(`${changeManagement.startDate}T${changeManagement.startTime}`);
-      const scheduledEnd = new Date(`${changeManagement.endDate}T${changeManagement.endTime}`);
+      // Scheduling rule: End date/time must not be before start date/time
+      if (
+        changeManagement.startDate &&
+        changeManagement.startTime &&
+        changeManagement.endDate &&
+        changeManagement.endTime
+      ) {
+        const scheduledStart = new Date(`${changeManagement.startDate}T${changeManagement.startTime}`);
+        const scheduledEnd = new Date(`${changeManagement.endDate}T${changeManagement.endTime}`);
 
-      if (scheduledEnd <= scheduledStart) {
-        setSchedulingRuleMessage(
-          `Scheduling Rule Violation: The End Date/Time cannot be before or equal to the Start Date/Time.\n\n` +
-          `Start: ${scheduledStart.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}\n` +
-          `End: ${scheduledEnd.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}\n\n` +
-          `Please correct the End Date/Time so that it falls after the Start Date/Time.`
-        );
-        setSchedulingRuleOpen(true);
-        return;
+        if (scheduledEnd <= scheduledStart) {
+          setSchedulingRuleMessage(
+            `Scheduling Rule Violation: The End Date/Time cannot be before or equal to the Start Date/Time.\n\n` +
+            `Start: ${scheduledStart.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}\n` +
+            `End: ${scheduledEnd.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}\n\n` +
+            `Please correct the End Date/Time so that it falls after the Start Date/Time.`
+          );
+          setSchedulingRuleOpen(true);
+          return;
+        }
       }
     }
 
@@ -240,9 +393,31 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
             const arrayBuffer = await selectedFile.arrayBuffer();
             const result = await mammoth.extractRawText({ arrayBuffer });
             documentContent = result.value;
-            
+
             if (!documentContent.trim()) {
               throw new Error("Could not extract text from DOCX file. The document may be empty or corrupted.");
+            }
+
+            // Extract embedded files (scripts, configs, diagrams, etc.)
+            try {
+              const embeddedResult = await extractEmbeddedFiles(arrayBuffer);
+              setEmbeddedFilesResult(embeddedResult);
+
+              if (embeddedResult.files.length > 0) {
+                console.log("Embedded files found:", embeddedResult.summary);
+
+                // Append embedded file content to document for analysis
+                const embeddedContent = formatEmbeddedFilesForAnalysis(embeddedResult);
+                documentContent += embeddedContent;
+
+                toast({
+                  title: "Embedded Files Detected",
+                  description: `Found ${embeddedResult.files.length} embedded file(s) that will be included in the analysis.`,
+                });
+              }
+            } catch (embeddedError) {
+              console.warn("Could not extract embedded files:", embeddedError);
+              // Continue without embedded files - not a critical failure
             }
           } catch (docxError) {
             console.error("DOCX parsing error:", docxError);
@@ -298,13 +473,86 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
         });
       }
 
+      // Build embedded files metadata for the response
+      let embeddedFilesMetadata: EmbeddedFilesMetadata | undefined;
+      if (embeddedFilesResult && embeddedFilesResult.files.length > 0) {
+        embeddedFilesMetadata = {
+          fileCount: embeddedFilesResult.files.length,
+          files: embeddedFilesResult.files.map(f => ({
+            name: f.name,
+            type: f.type,
+            size: f.size,
+          })),
+          hasScripts: embeddedFilesResult.hasScripts,
+          hasConfigs: embeddedFilesResult.hasConfigs,
+          hasDiagrams: embeddedFilesResult.hasDiagrams,
+          hasSpreadsheets: embeddedFilesResult.hasSpreadsheets,
+          summary: embeddedFilesResult.summary,
+        };
+      }
+
+      // Build ad-hoc attachments metadata
+      let adHocAttachmentsMetadata: AdHocAttachmentsMetadata | undefined;
+      if (adHocAttachments.length > 0) {
+        const hasScripts = adHocAttachments.some(a => a.type === 'script');
+        const hasConfigs = adHocAttachments.some(a => a.type === 'config');
+
+        adHocAttachmentsMetadata = {
+          attachmentCount: adHocAttachments.length,
+          attachments: adHocAttachments,
+          hasScripts,
+          hasConfigs,
+          summary: `${adHocAttachments.length} ad-hoc attachment(s): ${adHocAttachments.map(a => a.name).join(', ')}`,
+        };
+
+        // Build comprehensive attachment analysis section
+        documentContent += '\n\n' + '='.repeat(80);
+        documentContent += '\nAD-HOC ATTACHMENTS SECTION';
+        documentContent += '\n' + '='.repeat(80);
+        documentContent += '\n\nIMPORTANT: The following files have been uploaded as supporting documentation.';
+        documentContent += '\nThey may be referenced in the Pre-Checks, Operation Steps, Rollback Steps, or Post-Checks';
+        documentContent += '\nsections above using words like "attached", "see attachment", "refer to", or by filename.';
+        documentContent += '\n\nYou MUST analyze each attachment and correlate it with the MOP sections that reference it.\n';
+
+        adHocAttachments.forEach((att, index) => {
+          documentContent += `\n${'─'.repeat(80)}`;
+          documentContent += `\nATTACHMENT ${index + 1} OF ${adHocAttachments.length}`;
+          documentContent += `\nFile Name: ${att.name}`;
+          documentContent += `\nFile Type: ${att.type}`;
+          documentContent += `\nFile Size: ${(att.size / 1024).toFixed(2)} KB`;
+          documentContent += `\n${'─'.repeat(80)}\n`;
+
+          let contentPreview = att.content;
+          // If it's base64, just note the file type
+          if (att.content.startsWith('data:')) {
+            contentPreview = `[Binary file of type: ${att.type} - Content cannot be displayed as text]`;
+          } else {
+            // For text files, include full content up to 10000 chars
+            contentPreview = att.content.length > 10000
+              ? att.content.substring(0, 10000) + '\n\n... [Content truncated - showing first 10000 characters]'
+              : att.content;
+          }
+
+          documentContent += contentPreview;
+          documentContent += `\n\n${'─'.repeat(80)}`;
+          documentContent += `\nEND OF ATTACHMENT: ${att.name}`;
+          documentContent += `\n${'─'.repeat(80)}\n`;
+        });
+
+        documentContent += '\n' + '='.repeat(80);
+        documentContent += '\nEND OF AD-HOC ATTACHMENTS SECTION';
+        documentContent += '\n' + '='.repeat(80) + '\n';
+      }
+
       // Call the edge function
       console.log("Calling analyze-mop edge function...", {
         domain: finalChangeManagement.cmCategory,
         changeType: changeType || "Standard Change",
         fileName,
         contentLength: documentContent.length,
-        benefit: benefitOfChange.trim()
+        benefit: benefitOfChange.trim(),
+        embeddedFilesCount: embeddedFilesMetadata?.fileCount || 0,
+        adHocAttachmentsCount: adHocAttachmentsMetadata?.attachmentCount || 0,
       });
 
       const { data, error } = await supabase.functions.invoke("analyze-mop", {
@@ -315,6 +563,8 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
           fileName,
           benefitOfChange: benefitOfChange.trim(),
           systemWorkedOn: systemWorkedOn.trim(),
+          embeddedFiles: embeddedFilesMetadata,
+          adHocAttachments: adHocAttachmentsMetadata,
         },
       });
 
@@ -336,6 +586,8 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
         rawOperationSteps: operationSteps.trim(),
         rawRollbackSteps: rollbackSteps.trim(),
         rawPostChecks: postChecks.trim(),
+        embeddedFiles: embeddedFilesMetadata,
+        adHocAttachments: adHocAttachmentsMetadata,
       };
       onAnalysisComplete(enrichedData, title.trim(), fileName, systemWorkedOn.trim());
       
@@ -561,7 +813,75 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
           </div>
         </div>
 
-        {/* ── Section 2: Classification & Assignment ── */}
+        {/* ── Section 2: MOP Content ── */}
+        <div className="form-section">
+          <div className="form-section-header">
+            <div className="form-section-icon bg-primary/10 text-primary">
+              <LayoutList className="h-4 w-4" />
+            </div>
+            <span className="form-section-title">MOP Content</span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="pre-checks" className="text-sm font-medium">
+                Pre-Checks
+              </Label>
+              <Textarea
+                id="pre-checks"
+                placeholder="Paste pre-checks content here..."
+                value={preChecks}
+                onChange={(e) => setPreChecks(e.target.value)}
+                className="min-h-[100px] resize-y bg-background/60 focus:bg-background transition-colors"
+                disabled={!!selectedFile}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="operation-steps" className="text-sm font-medium">
+                Operation Steps
+              </Label>
+              <Textarea
+                id="operation-steps"
+                placeholder="Paste operation steps content here..."
+                value={operationSteps}
+                onChange={(e) => setOperationSteps(e.target.value)}
+                className="min-h-[100px] resize-y bg-background/60 focus:bg-background transition-colors"
+                disabled={!!selectedFile}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="rollback-steps" className="text-sm font-medium">
+                Rollback Steps
+              </Label>
+              <Textarea
+                id="rollback-steps"
+                placeholder="Paste rollback steps content here..."
+                value={rollbackSteps}
+                onChange={(e) => setRollbackSteps(e.target.value)}
+                className="min-h-[100px] resize-y bg-background/60 focus:bg-background transition-colors"
+                disabled={!!selectedFile}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="post-checks" className="text-sm font-medium">
+                Post Checks
+              </Label>
+              <Textarea
+                id="post-checks"
+                placeholder="Paste post checks content here..."
+                value={postChecks}
+                onChange={(e) => setPostChecks(e.target.value)}
+                className="min-h-[100px] resize-y bg-background/60 focus:bg-background transition-colors"
+                disabled={!!selectedFile}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* ── Section 3: Classification & Assignment ── */}
         <div className="form-section">
           <div className="form-section-header">
             <div className="form-section-icon bg-secondary/10 text-secondary">
@@ -635,81 +955,13 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
           disabled={isAnalyzing}
         />
 
-        {/* ── Section 4: MOP Content ── */}
-        <div className="form-section">
-          <div className="form-section-header">
-            <div className="form-section-icon bg-primary/10 text-primary">
-              <LayoutList className="h-4 w-4" />
-            </div>
-            <span className="form-section-title">MOP Content</span>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="pre-checks" className="text-sm font-medium">
-                Pre-Checks
-              </Label>
-              <Textarea
-                id="pre-checks"
-                placeholder="Paste pre-checks content here..."
-                value={preChecks}
-                onChange={(e) => setPreChecks(e.target.value)}
-                className="min-h-[100px] resize-y bg-background/60 focus:bg-background transition-colors"
-                disabled={!!selectedFile}
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="operation-steps" className="text-sm font-medium">
-                Operation Steps
-              </Label>
-              <Textarea
-                id="operation-steps"
-                placeholder="Paste operation steps content here..."
-                value={operationSteps}
-                onChange={(e) => setOperationSteps(e.target.value)}
-                className="min-h-[100px] resize-y bg-background/60 focus:bg-background transition-colors"
-                disabled={!!selectedFile}
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="rollback-steps" className="text-sm font-medium">
-                Rollback Steps
-              </Label>
-              <Textarea
-                id="rollback-steps"
-                placeholder="Paste rollback steps content here..."
-                value={rollbackSteps}
-                onChange={(e) => setRollbackSteps(e.target.value)}
-                className="min-h-[100px] resize-y bg-background/60 focus:bg-background transition-colors"
-                disabled={!!selectedFile}
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="post-checks" className="text-sm font-medium">
-                Post Checks
-              </Label>
-              <Textarea
-                id="post-checks"
-                placeholder="Paste post checks content here..."
-                value={postChecks}
-                onChange={(e) => setPostChecks(e.target.value)}
-                className="min-h-[100px] resize-y bg-background/60 focus:bg-background transition-colors"
-                disabled={!!selectedFile}
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* ── Section 5: Document Upload ── */}
+        {/* ── Section 4: Document Upload ── */}
         <div className="form-section">
           <div className="form-section-header">
             <div className="form-section-icon bg-accent/10 text-accent">
               <FolderUp className="h-4 w-4" />
             </div>
-            <span className="form-section-title">Or Upload a Document</span>
+            <span className="form-section-title">Upload a Document</span>
           </div>
 
           <div
@@ -734,6 +986,24 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
                     {(selectedFile.size / 1024).toFixed(2)} KB — Click to change
                   </p>
                 </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 w-8 p-0 ml-2 rounded-full hover:bg-destructive/10"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedFile(null);
+                    setEmbeddedFilesResult(null);
+                    onFileSelect?.("");
+                    const fileInput = document.getElementById("file-upload") as HTMLInputElement;
+                    if (fileInput) fileInput.value = "";
+                  }}
+                  disabled={isAnalyzing}
+                  title="Remove uploaded file"
+                >
+                  <X className="h-4 w-4 text-muted-foreground hover:text-destructive" />
+                </Button>
               </div>
             ) : (
               <div className="space-y-3">
@@ -760,6 +1030,126 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
               onChange={handleFileSelect}
               disabled={!!(preChecks || operationSteps || rollbackSteps || postChecks)}
             />
+          </div>
+
+          {/* Embedded files indicator */}
+          {selectedFile && embeddedFilesResult && embeddedFilesResult.files.length > 0 && (
+            <div className="mt-4 p-4 rounded-lg bg-muted/50 border border-border/50">
+              <div className="flex items-center gap-2 mb-2">
+                <Paperclip className="h-4 w-4 text-primary" />
+                <span className="text-sm font-medium">Embedded Files Detected</span>
+                <Badge variant="secondary" className="ml-auto">
+                  {embeddedFilesResult.files.length} file(s)
+                </Badge>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {embeddedFilesResult.hasScripts && (
+                  <Badge variant="outline" className="text-xs">Scripts</Badge>
+                )}
+                {embeddedFilesResult.hasConfigs && (
+                  <Badge variant="outline" className="text-xs">Configs</Badge>
+                )}
+                {embeddedFilesResult.hasDiagrams && (
+                  <Badge variant="outline" className="text-xs">Diagrams/Images</Badge>
+                )}
+                {embeddedFilesResult.hasSpreadsheets && (
+                  <Badge variant="outline" className="text-xs">Spreadsheets</Badge>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground mt-2">
+                These files will be included in the analysis for comprehensive review.
+              </p>
+            </div>
+          )}
+
+          {/* Hint for uploads without embedded files */}
+          {selectedFile && (!embeddedFilesResult || embeddedFilesResult.files.length === 0) && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              Tip: Embedding configuration scripts, network diagrams, or device lists in your DOCX can improve the quality of the analysis.
+            </p>
+          )}
+        </div>
+
+        {/* ── Section 5: Ad-Hoc Attachments ── */}
+        <div className="form-section">
+          <div className="form-section-header">
+            <div className="form-section-icon bg-accent/10 text-accent">
+              <Paperclip className="h-4 w-4" />
+            </div>
+            <span className="form-section-title">Additional Attachments (Optional)</span>
+          </div>
+
+          <p className="text-sm text-muted-foreground mb-4">
+            Upload scripts, configurations, XML files (e.g. Radio Network exports), diagrams, or other supporting files for this change. These files will be analyzed along with your MOP document. You may reference them in the Pre-Checks, Operation Steps, Rollback Steps, or Post-Checks fields using "attached" text.
+          </p>
+
+          <div className="space-y-4">
+            <div className="flex items-center gap-3">
+              <input
+                type="file"
+                id="adhoc-attachments"
+                className="hidden"
+                multiple
+                accept=".sh,.bat,.ps1,.py,.pl,.rb,.js,.ts,.cfg,.conf,.ini,.yaml,.yml,.json,.xml,.toml,.properties,.png,.jpg,.jpeg,.gif,.bmp,.svg,.xlsx,.xls,.csv,.pdf,.doc,.docx,.txt,.md,.rtf,.vsdx,.drawio,text/xml,application/xml,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                onChange={handleAdHocAttachmentSelect}
+                disabled={isAnalyzing}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => document.getElementById('adhoc-attachments')?.click()}
+                disabled={isAnalyzing}
+                className="gap-2"
+              >
+                <Paperclip className="h-4 w-4" />
+                Add Attachments
+              </Button>
+              {adHocAttachments.length > 0 && (
+                <Badge variant="secondary">
+                  {adHocAttachments.length} file(s) attached
+                </Badge>
+              )}
+            </div>
+
+            {adHocAttachments.length > 0 && (
+              <div className="space-y-2">
+                {adHocAttachments.map((attachment) => (
+                  <div
+                    key={attachment.id}
+                    className="flex items-center justify-between p-3 rounded-lg bg-muted/50 border border-border/50"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="h-8 w-8 rounded bg-primary/10 flex items-center justify-center">
+                        {attachment.type === 'script' && <FileText className="h-4 w-4 text-primary" />}
+                        {attachment.type === 'config' && <Settings2 className="h-4 w-4 text-primary" />}
+                        {attachment.type === 'image' && <FileText className="h-4 w-4 text-primary" />}
+                        {attachment.type === 'spreadsheet' && <FileText className="h-4 w-4 text-primary" />}
+                        {attachment.type === 'document' && <FileText className="h-4 w-4 text-primary" />}
+                        {attachment.type === 'diagram' && <FileText className="h-4 w-4 text-primary" />}
+                        {attachment.type === 'other' && <FileText className="h-4 w-4 text-primary" />}
+                      </div>
+                      <div>
+                        <p className="text-sm font-medium">{attachment.name}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {attachment.type} • {(attachment.size / 1024).toFixed(2)} KB
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => handleRemoveAttachment(attachment.id)}
+                      disabled={isAnalyzing}
+                      className="h-8 w-8 p-0"
+                    >
+                      <X className="h-4 w-4 text-muted-foreground hover:text-destructive" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 

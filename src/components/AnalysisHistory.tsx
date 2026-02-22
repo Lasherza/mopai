@@ -95,6 +95,11 @@ export const AnalysisHistory = ({ analyses, onSelect, onDelete }: AnalysisHistor
                     {analysis.system && (
                       <p className="text-sm text-muted-foreground">{analysis.system}</p>
                     )}
+                    {analysis.analysis_data.basicSummary && (
+                      <p className="text-sm text-muted-foreground mt-2 italic line-clamp-2">
+                        {analysis.analysis_data.basicSummary}
+                      </p>
+                    )}
                     <p className="text-xs text-muted-foreground mt-1">
                       {format(new Date(analysis.created_at), "MMM d, yyyy 'at' h:mm a")}
                     </p>
