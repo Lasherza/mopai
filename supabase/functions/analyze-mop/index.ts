@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { z } from "https://deno.land/x/zod@v3.22.4/mod.ts";
+import { formatTerminologyForPrompt } from "./telecom-terminology.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -96,7 +97,7 @@ function mapCategoryToDomainKey(category: string): string {
     case "Billing and Revenue": return "Billing and Revenue - Charging/Revenue Management";
     case "Systems and IT": return "DevOps and Systems (OSS and BSS)";
     case "Software Engineering": return "IT";
-    case "Core Security": return "Cyber Security";
+    case "Core Security": return "Core Security";
     case "Cyber Security": return "Cyber Security";
     case "Data Engineering": return "Data Engineering";
     case "Digital Advertising": return "";
@@ -199,14 +200,36 @@ Consider enterprise IT infrastructure:
 - Identity management: LDAP, SSO, MFA
 - Enterprise networking: VLANs, firewalls, load balancers`;
 
+    case "Core Security":
+      return `CORE / NETWORK SECURITY DOMAIN-SPECIFIC REQUIREMENTS:
+Consider network security infrastructure:
+- Firewalls: NGFW rule management, policy ordering, zone-based security, NAT rules
+- VPN: IPsec tunnel configuration, IKEv1/IKEv2 policies, certificate management
+- IDS/IPS: Signature updates, inline/TAP mode, custom rules, false positive tuning
+- Network Access Control: 802.1X, RADIUS/TACACS+, posture assessment
+- Network segmentation: VLAN security, micro-segmentation, DMZ architecture
+- DDoS protection: Scrubbing, rate limiting, geo-blocking, Cloudflare WAF
+
+Pre-checks should verify: Firewall rule backup, VPN tunnel states, IDS/IPS signature version, certificate expiry dates, active session counts
+Operation steps should include: Staged rule deployment, connection verification after changes, session table monitoring
+Rollback steps should provide: Previous rule set restoration, VPN re-establishment procedures, IDS policy revert
+Post-checks should validate: Traffic flow through firewall, VPN tunnel stability, no false positive alerts, policy compliance`;
+
     case "Cyber Security":
-      return `CYBER SECURITY DOMAIN-SPECIFIC REQUIREMENTS:
-Consider security operations:
-- Security monitoring: SIEM, log correlation, threat detection
-- Vulnerability management: Patching, CVE tracking, penetration testing
-- Access control: Privileged access management, zero trust
-- Incident response: Containment, forensics, recovery procedures
-- Compliance: ISO 27001, NIST, GDPR requirements`;
+      return `CYBER SECURITY (SOC/SECURITY OPERATIONS) DOMAIN-SPECIFIC REQUIREMENTS:
+Consider security operations and threat management:
+- Security monitoring: SIEM log correlation, threat detection rules, alert triage
+- Vulnerability management: Patching cadence, CVE tracking, penetration testing, CVSS scoring
+- Endpoint security: EDR/XDR deployment, agent updates, isolation procedures
+- Access control: Privileged access management (PAM), zero trust architecture, MFA
+- Incident response: Containment, forensics, evidence preservation, recovery procedures
+- Compliance: ISO 27001, NIST CSF, GDPR, POPIA requirements
+- Threat intelligence: IOC feeds, MITRE ATT&CK mapping, TTP analysis
+
+Pre-checks should verify: SIEM health, EDR agent connectivity, vulnerability scan status, PAM session recording
+Operation steps should include: Detection rule testing, staged policy rollout, agent deployment waves
+Rollback steps should provide: Previous detection rules, agent rollback procedure, policy reversion
+Post-checks should validate: Alert pipeline functionality, endpoint coverage, log ingestion rates, compliance posture`;
 
     case "Data Engineering":
       return `DATA ENGINEERING DOMAIN-SPECIFIC REQUIREMENTS:
@@ -699,7 +722,7 @@ serve(async (req) => {
 
     // Map CM Category to domain-specific AI context
     const domainKey = mapCategoryToDomainKey(domain);
-    const domainContext = getDomainSpecificContext(domainKey);
+    const domainContext = getDomainSpecificContext(domainKey) + "\n" + formatTerminologyForPrompt(domainKey);
     const systemContext = systemWorkedOn ? `\nThe specific system/application/device being worked on is: ${systemWorkedOn}` : '';
 
     // Generate embedded files scoring context for CAB changes
