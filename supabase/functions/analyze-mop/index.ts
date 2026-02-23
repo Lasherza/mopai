@@ -43,6 +43,8 @@ const embeddedFileSchema = z.object({
   name: z.string(),
   type: z.enum(EMBEDDED_FILE_TYPES as unknown as [string, ...string[]]),
   size: z.number(),
+  content: z.string().optional(),    // base64 for images/diagrams (vision analysis)
+  mimeType: z.string().optional(),   // MIME type for images/diagrams
 });
 
 const embeddedFilesMetadataSchema = z.object({
@@ -487,8 +489,107 @@ function getAdHocAttachmentsScoringContext(adHocAttachments: AdHocAttachmentsMet
   return scoringNotes.join("\n");
 }
 
+// --- Vision / Image Analysis Support ---
+
+interface ImageContentBlock {
+  type: "image";
+  source: {
+    type: "base64";
+    media_type: string;
+    data: string;
+  };
+}
+
+interface TextContentBlock {
+  type: "text";
+  text: string;
+}
+
+type ContentBlock = ImageContentBlock | TextContentBlock;
+
+// Supported image types for Anthropic vision API
+const VISION_SUPPORTED_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+const MAX_VISION_IMAGES = 5;
+const MAX_VISION_IMAGE_SIZE = 1.5 * 1024 * 1024; // 1.5MB per image
+
+/**
+ * Extract image data from ad-hoc attachments and DOCX embedded files,
+ * and build Anthropic vision content blocks for multimodal analysis.
+ */
+function buildImageContentBlocks(
+  adHocAttachments?: z.infer<typeof adHocAttachmentsMetadataSchema>,
+  embeddedFiles?: z.infer<typeof embeddedFilesMetadataSchema>
+): ImageContentBlock[] {
+  const blocks: ImageContentBlock[] = [];
+
+  // 1. Ad-hoc attachments (content is a data: URL like "data:image/png;base64,...")
+  if (adHocAttachments?.attachments) {
+    for (const att of adHocAttachments.attachments) {
+      if (blocks.length >= MAX_VISION_IMAGES) break;
+      if (!["image", "diagram"].includes(att.type)) continue;
+      if (!att.content?.startsWith("data:")) continue;
+      if (att.size > MAX_VISION_IMAGE_SIZE) continue;
+
+      // Parse data URL: "data:image/png;base64,iVBOR..."
+      const match = att.content.match(/^data:(image\/[^;]+);base64,(.+)$/);
+      if (match && VISION_SUPPORTED_TYPES.includes(match[1])) {
+        blocks.push({
+          type: "image",
+          source: {
+            type: "base64",
+            media_type: match[1],
+            data: match[2],
+          },
+        });
+      }
+    }
+  }
+
+  // 2. DOCX embedded images (content is raw base64, no data: prefix)
+  if (embeddedFiles?.files) {
+    for (const file of embeddedFiles.files) {
+      if (blocks.length >= MAX_VISION_IMAGES) break;
+      if (!["image", "diagram"].includes(file.type)) continue;
+      if (!file.content || !file.mimeType) continue;
+      if (file.size > MAX_VISION_IMAGE_SIZE) continue;
+      if (file.content.startsWith("data:")) continue; // safety check
+      if (!VISION_SUPPORTED_TYPES.includes(file.mimeType)) continue;
+
+      blocks.push({
+        type: "image",
+        source: {
+          type: "base64",
+          media_type: file.mimeType,
+          data: file.content,
+        },
+      });
+    }
+  }
+
+  return blocks;
+}
+
+/**
+ * Get vision-specific prompt context when images are being sent for analysis.
+ */
+function getVisionPromptContext(imageCount: number): string {
+  if (imageCount === 0) return "";
+  return `
+VISUAL DIAGRAM ANALYSIS:
+This MOP includes ${imageCount} network diagram(s) or visual attachment(s) sent as images. When analyzing these images:
+- Identify network topology (star, ring, mesh, hub-spoke, redundant paths)
+- Check for single points of failure and redundancy gaps
+- Verify interface labels and device names match the documented procedure steps
+- Assess diagram clarity, labeling quality, and professional presentation
+- Note if diagrams show before/after states of the change
+- Flag any inconsistencies between the diagram and the text procedures
+- Check that all devices mentioned in the MOP are visible in the diagram
+Include specific visual findings in your section scoring and recommendations.
+`;
+}
+
 // Build the full system prompt with change-type-specific behavior baked in
-function buildSystemPrompt(changeType: string, domain: string, domainContext: string, systemContext: string, systemWorkedOn?: string, embeddedFilesContext?: string, adHocAttachmentsContext?: string): string {
+function buildSystemPrompt(changeType: string, domain: string, domainContext: string, systemContext: string, systemWorkedOn?: string, embeddedFilesContext?: string, adHocAttachmentsContext?: string, visionContext?: string): string {
   const domainLabel = domain;
 
   // Common preamble for all change types
@@ -499,7 +600,7 @@ You are reviewing a MOP for the ${domainLabel} domain.${systemContext}
 ${domainContext}
 
 Also consider the stated Benefit of Change (if provided) when assessing risks.
-${adHocAttachmentsContext || ''}`;
+${adHocAttachmentsContext || ''}${visionContext || ''}`;
 
   if (changeType === "Standard Change") {
     return `${preamble}
@@ -731,8 +832,13 @@ serve(async (req) => {
     // Generate ad-hoc attachments scoring context (applies to all change types)
     const adHocAttachmentsContext = getAdHocAttachmentsScoringContext(adHocAttachments);
 
+    // Build vision content blocks from images (ad-hoc + DOCX embedded)
+    const imageBlocks = buildImageContentBlocks(adHocAttachments, embeddedFiles);
+    const visionContext = getVisionPromptContext(imageBlocks.length);
+    console.log(`Vision analysis: ${imageBlocks.length} image(s) will be sent for visual analysis`);
+
     // Build change-type-specific prompts and scoring guidance
-    const systemPrompt = buildSystemPrompt(changeType, domain, domainContext, systemContext, systemWorkedOn, embeddedFilesContext, adHocAttachmentsContext);
+    const systemPrompt = buildSystemPrompt(changeType, domain, domainContext, systemContext, systemWorkedOn, embeddedFilesContext, adHocAttachmentsContext, visionContext);
     const userPrompt = buildUserPrompt(changeType, domain, fileName, benefitOfChange, systemWorkedOn, documentContent);
     const scoring = getScoringGuidance(changeType);
 
@@ -789,8 +895,20 @@ serve(async (req) => {
       }
     };
 
-    console.log("Calling Anthropic API for analysis...", { changeType });
+    console.log("Calling Anthropic API for analysis...", { changeType, visionImages: imageBlocks.length });
     const startTime = Date.now();
+
+    // Build user content: multimodal (text + images) when images exist, plain text otherwise
+    const userContent: ContentBlock[] = imageBlocks.length > 0
+      ? [
+          { type: "text" as const, text: userPrompt },
+          ...imageBlocks.flatMap((img, i) => [
+            { type: "text" as const, text: `\n[Image ${i + 1} of ${imageBlocks.length}: Network diagram / visual attachment]` },
+            img,
+          ]),
+          { type: "text" as const, text: "\n\nANALYZE THE ABOVE IMAGES: These are network diagrams, topology visuals, or configuration screenshots from the MOP. Evaluate them for: network redundancy, labeling quality, topology correctness, and consistency with the documented procedure steps. Include specific visual findings in your scoring." },
+        ]
+      : [{ type: "text" as const, text: userPrompt }];
 
     const response = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
@@ -806,7 +924,7 @@ serve(async (req) => {
         tools: [toolSchema],
         tool_choice: { type: "tool", name: "mop_analysis" },
         messages: [
-          { role: "user", content: userPrompt }
+          { role: "user", content: userContent }
         ]
       }),
     });

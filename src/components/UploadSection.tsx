@@ -482,6 +482,10 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
             name: f.name,
             type: f.type,
             size: f.size,
+            // Include base64 content and MIME type for images/diagrams (vision analysis)
+            ...(([ 'image', 'diagram'].includes(f.type) && f.content && !f.isTextBased)
+              ? { content: f.content, mimeType: f.mimeType }
+              : {}),
           })),
           hasScripts: embeddedFilesResult.hasScripts,
           hasConfigs: embeddedFilesResult.hasConfigs,
@@ -523,9 +527,11 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
           documentContent += `\n${'─'.repeat(80)}\n`;
 
           let contentPreview = att.content;
-          // If it's base64, just note the file type
+          // If it's base64 image/diagram, note it's attached for visual analysis
           if (att.content.startsWith('data:')) {
-            contentPreview = `[Binary file of type: ${att.type} - Content cannot be displayed as text]`;
+            contentPreview = ['image', 'diagram'].includes(att.type)
+              ? `[Image attached for visual analysis: ${att.name}]`
+              : `[Binary file of type: ${att.type} - Content cannot be displayed as text]`;
           } else {
             // For text files, include full content up to 10000 chars
             contentPreview = att.content.length > 10000

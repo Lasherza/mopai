@@ -18,6 +18,8 @@ export interface EmbeddedFileInfo {
   name: string;
   type: EmbeddedFileType;
   size: number;
+  content?: string;   // base64 for images/diagrams only (vision analysis)
+  mimeType?: string;  // MIME type for images/diagrams (e.g., "image/png")
 }
 
 export interface EmbeddedFilesMetadata {
