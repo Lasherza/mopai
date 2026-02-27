@@ -7,6 +7,12 @@ export interface FreeScoutCustomer {
   phone?: string;
 }
 
+export interface FreeScoutAttachment {
+  fileName: string;
+  mimeType: string;
+  data: string; // base64-encoded file content (no data URL prefix)
+}
+
 export interface FreeScoutThread {
   text: string;
   type: "message" | "note" | "customer";
@@ -14,6 +20,7 @@ export interface FreeScoutThread {
   cc?: string[];
   bcc?: string[];
   customer?: FreeScoutCustomer;
+  attachments?: FreeScoutAttachment[];
 }
 
 export interface FreeScoutCustomField {

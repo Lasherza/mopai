@@ -108,6 +108,7 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
     impactDurationMinutes: 0,
     impactsRoamingSubscribers: "No",
     testedInPreProd: "No",
+    regionsAffected: "None",
   });
   const [schedulingRuleOpen, setSchedulingRuleOpen] = useState(false);
   const [schedulingRuleMessage, setSchedulingRuleMessage] = useState("");
@@ -252,6 +253,7 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
       impactDurationMinutes: 0,
       impactsRoamingSubscribers: "No",
       testedInPreProd: "No",
+      regionsAffected: "None",
     });
     onClear?.();
   };
@@ -276,12 +278,12 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
       { condition: !changeManagement.urgency, message: "Please select an urgency level." },
       { condition: changeManagement.urgency === "High" || changeManagement.urgency === "Emergency" ? !changeManagement.urgencyReason?.trim() : false, message: "Please explain the urgency reason." },
       { condition: !changeManagement.serviceAffecting || changeManagement.serviceAffecting.length === 0, message: "Please select at least one service affecting option." },
-      { condition: !changeManagement.impactDescription, message: "Please select an impact description." },
+      { condition: (changeManagement.serviceAffecting || []).some((s) => s !== "None") && !changeManagement.impactDescription, message: "Please select an impact description." },
       { condition: (changeManagement.serviceAffecting || []).some((s) => s !== "None") && changeManagement.impactDescription === "No Impact", message: "A service-affecting change cannot have 'No Impact' as impact description." },
-      { condition: changeManagement.impactDurationMinutes === undefined || changeManagement.impactDurationMinutes === null, message: "Please enter an impact duration (use 0 if none)." },
+      { condition: (changeManagement.serviceAffecting || []).some((s) => s !== "None") && (changeManagement.impactDurationMinutes === undefined || changeManagement.impactDurationMinutes === null), message: "Please enter an impact duration." },
       { condition: (changeManagement.serviceAffecting || []).some((s) => s !== "None") && (changeManagement.impactDurationMinutes === 0 || !changeManagement.impactDurationMinutes), message: "A service-affecting change must have an impact duration greater than 0." },
-      { condition: !changeManagement.regionsAffected?.trim(), message: "Please enter the regions affected." },
-      { condition: !changeManagement.impactsRoamingSubscribers, message: "Please select whether this impacts roaming subscribers." },
+      { condition: changeManagement.cmCategory !== "Software Engineering" && !changeManagement.regionsAffected?.trim(), message: "Please enter the regions affected." },
+      { condition: (changeManagement.serviceAffecting || []).some((s) => s !== "None") && !changeManagement.impactsRoamingSubscribers, message: "Please select whether this impacts roaming subscribers." },
       { condition: !changeManagement.thirdPartyRef?.trim(), message: "Please enter a 3rd party reference (or type N/A)." },
       { condition: changeType === "Standard Change" && !changeManagement.standardChangeItem, message: "Please select a standard change item." },
       { condition: changeManagement.cmCategory === "Software Engineering" && !changeManagement.testedInPreProd, message: "Please select whether change was tested in pre-prod." },
@@ -381,6 +383,7 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
     try {
       let documentContent = "";
       let fileName = "Manual Input";
+      let originalDocument: { name: string; content: string; mimeType: string } | undefined;
 
       if (hasFileUploaded && selectedFile) {
         const fileNameLower = selectedFile.name.toLowerCase();
@@ -441,6 +444,26 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
           } catch {
             throw new Error("Unsupported file format. Please upload DOCX, TXT, MD, CSV, or RTF files.");
           }
+        }
+
+        // Capture original file as base64 for FreeScout attachment
+        try {
+          const base64 = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => {
+              const result = reader.result as string;
+              resolve(result.split(",")[1]); // strip "data:...;base64," prefix
+            };
+            reader.onerror = reject;
+            reader.readAsDataURL(selectedFile);
+          });
+          originalDocument = {
+            name: selectedFile.name,
+            content: base64,
+            mimeType: selectedFile.type || "application/octet-stream",
+          };
+        } catch (e) {
+          console.warn("Could not capture original file for attachment:", e);
         }
       } else {
         // Build document from text fields
@@ -594,6 +617,7 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
         rawPostChecks: postChecks.trim(),
         embeddedFiles: embeddedFilesMetadata,
         adHocAttachments: adHocAttachmentsMetadata,
+        originalDocument,
       };
       onAnalysisComplete(enrichedData, title.trim(), fileName, systemWorkedOn.trim());
       
@@ -665,6 +689,32 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
             />
           </div>
 
+          <div className="space-y-2">
+            <Label htmlFor="cmCategory" className="text-sm font-medium">
+              CM Category
+            </Label>
+            <Select
+              value={changeManagement.cmCategory || ""}
+              onValueChange={(v) => {
+                const category = v as CMCategory;
+                const updates: Partial<ChangeManagementMetadata> = { cmCategory: category };
+                if (category === "Software Engineering") {
+                  updates.regionsAffected = "None";
+                }
+                setChangeManagement({ ...changeManagement, ...updates });
+              }}
+            >
+              <SelectTrigger id="cmCategory" className="w-full bg-background/60">
+                <SelectValue placeholder="Select category..." />
+              </SelectTrigger>
+              <SelectContent>
+                {CM_CATEGORIES.map((c) => (
+                  <SelectItem key={c} value={c}>{c}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="urgency" className="text-sm font-medium">Urgency</Label>
@@ -697,25 +747,6 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
                 />
               </div>
             )}
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="cmCategory" className="text-sm font-medium">
-              CM Category
-            </Label>
-            <Select
-              value={changeManagement.cmCategory || ""}
-              onValueChange={(v) => setChangeManagement({ ...changeManagement, cmCategory: v as CMCategory })}
-            >
-              <SelectTrigger id="cmCategory" className="w-full bg-background/60">
-                <SelectValue placeholder="Select category..." />
-              </SelectTrigger>
-              <SelectContent>
-                {CM_CATEGORIES.map((c) => (
-                  <SelectItem key={c} value={c}>{c}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -827,6 +858,7 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
             </div>
             <span className="form-section-title">MOP Content</span>
           </div>
+          <p className="text-xs text-muted-foreground mb-2">If additional MOP is uploaded, indicate with "Attached" in the text box below</p>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-2">
@@ -1163,7 +1195,7 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
         <div className="flex gap-3 pt-2">
           <Button
             onClick={handleAnalyze}
-            disabled={!title.trim() || !changeManagement.cmCategory || !changeType || !changeManagement.changeStatus || !benefitOfChange.trim() || !changeManagement.startDate || !changeManagement.startTime || !changeManagement.endDate || !changeManagement.endTime || !systemWorkedOn.trim() || !changeManagement.implementedBy || !changeManagement.urgency || !changeManagement.impactDescription || !changeManagement.regionsAffected?.trim() || !changeManagement.impactsRoamingSubscribers || !changeManagement.thirdPartyRef?.trim() || (changeManagement.impactDurationMinutes === undefined || changeManagement.impactDurationMinutes === null) || (!selectedFile && !(preChecks.trim() || operationSteps.trim() || rollbackSteps.trim() || postChecks.trim())) || isAnalyzing}
+            disabled={!title.trim() || !changeManagement.cmCategory || !changeType || !changeManagement.changeStatus || !benefitOfChange.trim() || !changeManagement.startDate || !changeManagement.startTime || !changeManagement.endDate || !changeManagement.endTime || !systemWorkedOn.trim() || !changeManagement.implementedBy || !changeManagement.urgency || ((changeManagement.serviceAffecting || []).some((s) => s !== "None") && !changeManagement.impactDescription) || (changeManagement.cmCategory !== "Software Engineering" && !changeManagement.regionsAffected?.trim()) || ((changeManagement.serviceAffecting || []).some((s) => s !== "None") && !changeManagement.impactsRoamingSubscribers) || !changeManagement.thirdPartyRef?.trim() || ((changeManagement.serviceAffecting || []).some((s) => s !== "None") && (changeManagement.impactDurationMinutes === undefined || changeManagement.impactDurationMinutes === null)) || (!selectedFile && !(preChecks.trim() || operationSteps.trim() || rollbackSteps.trim() || postChecks.trim())) || isAnalyzing}
             className="flex-1 h-12 text-sm font-semibold bg-gradient-to-r from-primary to-secondary hover:opacity-90 transition-all shadow-md hover:shadow-lg rounded-xl"
           >
             {isAnalyzing ? (

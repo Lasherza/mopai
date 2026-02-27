@@ -55,17 +55,28 @@ export const ChangeManagementFields = ({ metadata, onChange, disabled }: ChangeM
                       <Checkbox
                         checked={isChecked}
                         onCheckedChange={(checked) => {
-                          const updated = checked
+                          let updated = checked
                             ? [...selected, s]
                             : selected.filter((v) => v !== s);
+                          // If "None" is being checked, remove all other options
+                          if (checked && s === "None") {
+                            updated = ["None"];
+                          }
+                          // If a non-"None" option is being checked, remove "None"
+                          if (checked && s !== "None") {
+                            updated = updated.filter((v) => v !== "None");
+                          }
                           const otherReset = s === "Other" && !checked
                             ? { otherImpact: ["None"] as OtherImpactOption[] }
                             : {};
-                          // If a non-None option is being checked and current impact is "No Impact", reset it
                           const willHaveImpact = updated.some((v) => v !== "None");
-                          const impactReset = willHaveImpact && metadata.impactDescription === "No Impact"
-                            ? { impactDescription: undefined as unknown as ImpactDescription, impactDurationMinutes: undefined }
-                            : {};
+                          // If only "None" is selected, default impact to "No Impact" / 0
+                          const impactReset = !willHaveImpact
+                            ? { impactDescription: "No Impact" as ImpactDescription, impactDurationMinutes: 0, impactsRoamingSubscribers: "No" as YesNo }
+                            // If a non-None option is being checked and current impact is "No Impact", reset it
+                            : willHaveImpact && metadata.impactDescription === "No Impact"
+                              ? { impactDescription: undefined as unknown as ImpactDescription, impactDurationMinutes: undefined }
+                              : {};
                           update({ serviceAffecting: updated as ServiceAffecting[], ...otherReset, ...impactReset });
                         }}
                         disabled={disabled}
@@ -104,64 +115,72 @@ export const ChangeManagementFields = ({ metadata, onChange, disabled }: ChangeM
               </div>
             )}
 
-            <div className="space-y-2">
-              <Label htmlFor="impactDescription" className="text-sm">Impact Description</Label>
-              <Select
-                value={metadata.impactDescription || ""}
-                onValueChange={(v) => {
-                  const desc = v as ImpactDescription;
-                  update(desc === "No Impact" ? { impactDescription: desc, impactDurationMinutes: 0 } : { impactDescription: desc });
-                }}
-                disabled={disabled}
-              >
-                <SelectTrigger id="impactDescription"><SelectValue placeholder="Select impact..." /></SelectTrigger>
-                <SelectContent>
-                  {IMPACT_DESCRIPTIONS
-                    .filter((d) => !hasServiceImpact || d !== "No Impact")
-                    .map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
+            {hasServiceImpact && (
+              <>
+                <div className="space-y-2">
+                  <Label htmlFor="impactDescription" className="text-sm">Impact Description</Label>
+                  <Select
+                    value={metadata.impactDescription || ""}
+                    onValueChange={(v) => {
+                      const desc = v as ImpactDescription;
+                      update(desc === "No Impact" ? { impactDescription: desc, impactDurationMinutes: 0 } : { impactDescription: desc });
+                    }}
+                    disabled={disabled}
+                  >
+                    <SelectTrigger id="impactDescription"><SelectValue placeholder="Select impact..." /></SelectTrigger>
+                    <SelectContent>
+                      {IMPACT_DESCRIPTIONS
+                        .filter((d) => d !== "No Impact")
+                        .map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="impactDuration" className="text-sm">
-                Impact Duration in minutes {hasServiceImpact ? "(required)" : "(if any)"}
-              </Label>
-              <Input
-                id="impactDuration"
-                type="number"
-                min={hasServiceImpact ? "1" : "0"}
-                placeholder={hasServiceImpact ? "Duration required (min 1)" : "e.g. 30"}
-                value={metadata.impactDurationMinutes ?? ""}
-                onChange={(e) => update({ impactDurationMinutes: e.target.value ? Number(e.target.value) : undefined })}
-                disabled={disabled}
-              />
-            </div>
+                <div className="space-y-2">
+                  <Label htmlFor="impactDuration" className="text-sm">
+                    Impact Duration in minutes (required)
+                  </Label>
+                  <Input
+                    id="impactDuration"
+                    type="number"
+                    min="1"
+                    placeholder="Duration required (min 1)"
+                    value={metadata.impactDurationMinutes ?? ""}
+                    onChange={(e) => update({ impactDurationMinutes: e.target.value ? Number(e.target.value) : undefined })}
+                    disabled={disabled}
+                  />
+                </div>
+              </>
+            )}
 
-            <div className="space-y-2 md:col-span-2">
-              <Label htmlFor="regionsAffected" className="text-sm">Regions Affected (list all separated by a comma)</Label>
-              <Input
-                id="regionsAffected"
-                placeholder="e.g. Gauteng, Western Cape, KZN..."
-                value={metadata.regionsAffected || ""}
-                onChange={(e) => update({ regionsAffected: e.target.value })}
-                disabled={disabled}
-              />
-            </div>
+            {metadata.cmCategory !== "Software Engineering" && (
+              <div className="space-y-2 md:col-span-2">
+                <Label htmlFor="regionsAffected" className="text-sm">Regions Affected (list all separated by a comma)</Label>
+                <Input
+                  id="regionsAffected"
+                  placeholder="e.g. Gauteng, Western Cape, KZN..."
+                  value={metadata.regionsAffected || ""}
+                  onChange={(e) => update({ regionsAffected: e.target.value })}
+                  disabled={disabled}
+                />
+              </div>
+            )}
 
-            <div className="space-y-2">
-              <Label htmlFor="impactsRoaming" className="text-sm">Will this Change impact Vodacom Roaming subscribers?</Label>
-              <Select
-                value={metadata.impactsRoamingSubscribers || ""}
-                onValueChange={(v) => update({ impactsRoamingSubscribers: v as YesNo })}
-                disabled={disabled}
-              >
-                <SelectTrigger id="impactsRoaming"><SelectValue placeholder="Select..." /></SelectTrigger>
-                <SelectContent>
-                  {YES_NO_OPTIONS.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
+            {hasServiceImpact && (
+              <div className="space-y-2">
+                <Label htmlFor="impactsRoaming" className="text-sm">Will this Change impact Vodacom Roaming subscribers?</Label>
+                <Select
+                  value={metadata.impactsRoamingSubscribers || ""}
+                  onValueChange={(v) => update({ impactsRoamingSubscribers: v as YesNo })}
+                  disabled={disabled}
+                >
+                  <SelectTrigger id="impactsRoaming"><SelectValue placeholder="Select..." /></SelectTrigger>
+                  <SelectContent>
+                    {YES_NO_OPTIONS.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
           </div>
         </div>
 

@@ -79,6 +79,7 @@ export interface AnalysisResponse {
   rawPostChecks?: string;
   embeddedFiles?: EmbeddedFilesMetadata;
   adHocAttachments?: AdHocAttachmentsMetadata;
+  originalDocument?: { name: string; content: string; mimeType: string };
 }
 
 // Change Management dropdown options
@@ -105,7 +106,8 @@ export const CM_CATEGORIES = [
   "Systems and IT",
   "Data Engineering",
   "Cyber Security",
-  "Digital Advertising"
+  "Digital Advertising",
+  "Test"
 ] as const;
 export type CMCategory = typeof CM_CATEGORIES[number];
 

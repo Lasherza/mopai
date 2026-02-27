@@ -1,4 +1,5 @@
 import type {
+  FreeScoutAttachment,
   FreeScoutConversationPayload,
   FreeScoutConversationResponse,
   FreeScoutCustomField,
@@ -42,6 +43,8 @@ const FS_FIELD = {
   PASSED_QA: 74,                   // dropdown
   REQUIRES_API_CHANGE: 77,         // dropdown
   DEV_TECH_CATEGORY: 80,           // dropdown
+  SUBMITTED_VIA_MOP_TOOL: 176,     // dropdown (Yes/No)
+  ANALYSIS_RESULTS: 179,           // multiline
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -101,6 +104,7 @@ const CM_CATEGORY_IDS: Record<string, number> = {
   "Data Engineering": 11,
   "Cyber Security": 9,
   "Digital Advertising": 10,
+  "Test": 12,
   "DevOps/OSS/BSS": 6,
 };
 
@@ -281,10 +285,18 @@ function pushField(fields: FreeScoutCustomField[], id: number, value: string | n
 // ---------------------------------------------------------------------------
 
 /**
+ * Creates a FreeScout ticket (conversation) by calling the Supabase edge
+ * function which proxies the request to FreeScout server-side.
+ * This avoids CORS issues and keeps the API key secure on the server.
+ */
+/**
  * Creates a FreeScout ticket (conversation) by calling the FreeScout API
- * directly from the browser. After creation, custom fields are applied via
- * a separate PUT call to ensure they persist (the POST endpoint does not
- * reliably save custom fields in all FreeScout versions).
+ * directly from the browser. The FreeScout server is on the internal
+ * network and supports CORS (Access-Control-Allow-Origin: *).
+ *
+ * After creation, custom fields are applied via a separate PUT call to
+ * ensure they persist (the POST endpoint does not reliably save custom
+ * fields in all FreeScout versions).
  */
 export async function createFreeScoutTicket(
   payload: FreeScoutConversationPayload
@@ -295,10 +307,9 @@ export async function createFreeScoutTicket(
 
   const url = `${FREESCOUT_BASE_URL}/api/conversations`;
 
-  // Extract custom fields before POST – we'll apply them via PUT afterwards
+  // Extract custom fields — we'll apply them via PUT afterwards
   const customFields = payload.customFields;
-  const postPayload = { ...payload };
-  // Still include them in POST (works on some versions), but also PUT after
+
   const response = await fetch(url, {
     method: "POST",
     headers: {
@@ -306,12 +317,23 @@ export async function createFreeScoutTicket(
       "Content-Type": "application/json",
       "Accept": "application/json",
     },
-    body: JSON.stringify(postPayload),
+    body: JSON.stringify(payload),
   });
 
   if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`FreeScout API error (${response.status}): ${errorText}`);
+    let detail = "";
+    try {
+      const errBody = await response.json();
+      detail = errBody.message || JSON.stringify(errBody);
+    } catch {
+      detail = await response.text().catch(() => "");
+    }
+    if (response.status === 401) {
+      throw new Error(
+        `FreeScout authentication failed (401). The API key may be expired or invalid. Please contact your administrator to generate a new API key.`
+      );
+    }
+    throw new Error(`FreeScout API error (${response.status}): ${detail}`);
   }
 
   const created = await response.json() as FreeScoutConversationResponse;
@@ -349,6 +371,235 @@ async function updateFreeScoutCustomFields(
     const errorText = await response.text();
     console.error(`FreeScout custom fields update failed (${response.status}): ${errorText}`);
   }
+}
+
+/**
+ * Builds an HTML table row for a scored section (Pre-Checks, Operation Steps, etc.).
+ */
+function buildSectionRow(title: string, section: { score: number; findings: string[]; recommendations: string[] }): string {
+  const findingsHtml = section.findings.length > 0
+    ? `<ul style="margin:0;padding-left:18px">${section.findings.map((f) => `<li>${f}</li>`).join("")}</ul>`
+    : "<em>None</em>";
+  const recsHtml = section.recommendations.length > 0
+    ? `<ul style="margin:0;padding-left:18px">${section.recommendations.map((r) => `<li>${r}</li>`).join("")}</ul>`
+    : "<em>None</em>";
+
+  const scoreColor = section.score >= 8 ? "#16a34a" : section.score >= 6 ? "#ca8a04" : "#dc2626";
+
+  return `<tr>
+    <td style="padding:8px;border:1px solid #ddd;vertical-align:top"><b>${title}</b></td>
+    <td style="padding:8px;border:1px solid #ddd;vertical-align:top;text-align:center"><b style="color:${scoreColor}">${section.score.toFixed(1)}/10</b></td>
+    <td style="padding:8px;border:1px solid #ddd;vertical-align:top;font-size:13px">${findingsHtml}</td>
+    <td style="padding:8px;border:1px solid #ddd;vertical-align:top;font-size:13px">${recsHtml}</td>
+  </tr>`;
+}
+
+/**
+ * Builds a plain-text section block for a scored section.
+ */
+function buildSectionText(title: string, section: { score: number; findings: string[]; recommendations: string[] }): string {
+  const lines: string[] = [];
+  lines.push(`${title}: ${section.score.toFixed(1)}/10`);
+  if (section.findings.length > 0) {
+    lines.push("  Findings:");
+    section.findings.forEach((f) => lines.push(`    - ${f}`));
+  }
+  if (section.recommendations.length > 0) {
+    lines.push("  Recommendations:");
+    section.recommendations.forEach((r) => lines.push(`    - ${r}`));
+  }
+  return lines.join("\n");
+}
+
+/**
+ * Builds plain-text analysis results for the multiline custom field.
+ */
+function buildAnalysisResultsText(analysis: AnalysisResponse): string {
+  const sections = [
+    buildSectionText("Pre-Checks", analysis.preChecks),
+    buildSectionText("Operation Steps", analysis.operationSteps),
+    buildSectionText("Rollback Steps", analysis.rollbackSteps),
+    ...(analysis.postChecks ? [buildSectionText("Post Checks", analysis.postChecks)] : []),
+  ];
+
+  return [
+    `MOP Analysis Scoring — Overall: ${analysis.overallScore.toFixed(1)}/10`,
+    "=".repeat(50),
+    "",
+    "EXECUTIVE SUMMARY",
+    analysis.summary,
+    "",
+    "RISK ASSESSMENT",
+    analysis.riskAssessment,
+    "",
+    "SECTION SCORES",
+    "-".repeat(30),
+    sections.join("\n\n"),
+    "",
+    "— Auto-generated by the MOP Analysis Tool.",
+  ].join("\n");
+}
+
+/**
+ * Builds formatted HTML for analysis scoring results (used for internal notes).
+ */
+function buildAnalysisResultsHtml(analysis: AnalysisResponse): string {
+  const overallColor = analysis.overallScore >= 8 ? "#16a34a" : analysis.overallScore >= 6 ? "#ca8a04" : "#dc2626";
+
+  return `<h2 style="margin-bottom:4px">MOP Analysis Scoring — Overall: <span style="color:${overallColor}">${analysis.overallScore.toFixed(1)}/10</span></h2>
+<hr style="border:none;border-top:2px solid #e5e7eb;margin:12px 0">
+<h3 style="margin-bottom:4px">Executive Summary</h3>
+<p style="margin-top:0;color:#374151">${analysis.summary}</p>
+<h3 style="margin-bottom:4px">Risk Assessment</h3>
+<p style="margin-top:0;color:#374151">${analysis.riskAssessment}</p>
+<h3 style="margin-bottom:8px">Section Scores</h3>
+<table style="border-collapse:collapse;width:100%;font-family:sans-serif;font-size:14px">
+  <tr style="background:#f3f4f6">
+    <th style="padding:8px;border:1px solid #ddd;text-align:left">Section</th>
+    <th style="padding:8px;border:1px solid #ddd;text-align:center;width:80px">Score</th>
+    <th style="padding:8px;border:1px solid #ddd;text-align:left">Findings</th>
+    <th style="padding:8px;border:1px solid #ddd;text-align:left">Recommendations</th>
+  </tr>
+  ${buildSectionRow("Pre-Checks", analysis.preChecks)}
+  ${buildSectionRow("Operation Steps", analysis.operationSteps)}
+  ${buildSectionRow("Rollback Steps", analysis.rollbackSteps)}
+  ${analysis.postChecks ? buildSectionRow("Post Checks", analysis.postChecks) : ""}
+</table>
+<p style="margin-top:16px;font-size:12px;color:#9ca3af"><em>Auto-generated by the MOP Analysis Tool.</em></p>`;
+}
+
+/**
+ * Posts the MOP analysis scoring and recommendations as an internal note
+ * on an existing FreeScout conversation.
+ * POST /api/conversations/{id}/threads  { type: "note", ... }
+ */
+export async function postAnalysisNote(
+  conversationId: number,
+  analysis: AnalysisResponse,
+  cmCategory?: string,
+): Promise<void> {
+  let html = buildAnalysisResultsHtml(analysis);
+
+  // Prepend SE approver mentions when category is Software Engineering
+  if (cmCategory === "Software Engineering") {
+    html = `<p><b>Attention SE approvers:</b> @jonathan_marshall ; @eugene_crous; @fred_ras; @michael_belletti</p>\n` + html;
+  }
+
+  const url = `${FREESCOUT_BASE_URL}/api/conversations/${conversationId}/threads`;
+
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      "X-FreeScout-API-Key": FREESCOUT_API_KEY,
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+    },
+    body: JSON.stringify({
+      type: "note",
+      text: html,
+      user: 1,
+      status: "active",
+    }),
+  });
+
+  if (!response.ok) {
+    // Log but don't throw – the ticket was already created successfully
+    const errorText = await response.text();
+    console.error(`FreeScout analysis note failed (${response.status}): ${errorText}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Attachment helpers
+// ---------------------------------------------------------------------------
+
+/** Strip data-URL prefix (e.g. "data:image/png;base64,") and return pure base64. */
+function stripDataUrlPrefix(data: string): string {
+  const idx = data.indexOf(",");
+  if (idx !== -1 && data.startsWith("data:")) return data.slice(idx + 1);
+  return data;
+}
+
+/** Encode a string (including Unicode) to base64 safely. */
+function toBase64(str: string): string {
+  const encoder = new TextEncoder();
+  const bytes = encoder.encode(str);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+/** Guess a MIME type from a file name when one isn't available. */
+function guessMimeType(name: string): string {
+  const ext = name.split(".").pop()?.toLowerCase() || "";
+  const map: Record<string, string> = {
+    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    doc: "application/msword",
+    xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    xls: "application/vnd.ms-excel",
+    pdf: "application/pdf",
+    png: "image/png",
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    gif: "image/gif",
+    svg: "image/svg+xml",
+    txt: "text/plain",
+    csv: "text/csv",
+    json: "application/json",
+    xml: "application/xml",
+    sh: "text/x-shellscript",
+    py: "text/x-python",
+    yaml: "text/yaml",
+    yml: "text/yaml",
+  };
+  return map[ext] || "application/octet-stream";
+}
+
+/**
+ * Collect all available attachments from the analysis response and return
+ * them in the format the FreeScout API expects (base64-encoded).
+ */
+function collectAttachments(analysis: AnalysisResponse): FreeScoutAttachment[] {
+  const attachments: FreeScoutAttachment[] = [];
+
+  // 1. Original uploaded document
+  if (analysis.originalDocument) {
+    attachments.push({
+      fileName: analysis.originalDocument.name,
+      mimeType: analysis.originalDocument.mimeType || guessMimeType(analysis.originalDocument.name),
+      data: stripDataUrlPrefix(analysis.originalDocument.content),
+    });
+  }
+
+  // 2. Ad-hoc attachments uploaded by the user
+  if (analysis.adHocAttachments?.attachments) {
+    for (const att of analysis.adHocAttachments.attachments) {
+      if (!att.content) continue;
+      const isBase64 = att.content.startsWith("data:") || /^[A-Za-z0-9+/=]+$/.test(att.content.slice(0, 64));
+      attachments.push({
+        fileName: att.name,
+        mimeType: guessMimeType(att.name),
+        data: isBase64 ? stripDataUrlPrefix(att.content) : toBase64(att.content),
+      });
+    }
+  }
+
+  // 3. Files embedded inside the DOCX
+  if (analysis.embeddedFiles?.files) {
+    for (const file of analysis.embeddedFiles.files) {
+      if (!file.content) continue;
+      const isBase64 = file.content.startsWith("data:") || /^[A-Za-z0-9+/=]+$/.test(file.content.slice(0, 64));
+      attachments.push({
+        fileName: file.name,
+        mimeType: file.mimeType || guessMimeType(file.name),
+        data: isBase64 ? stripDataUrlPrefix(file.content) : toBase64(file.content),
+      });
+    }
+  }
+
+  return attachments;
 }
 
 /**
@@ -444,6 +695,11 @@ export function buildTicketFromAnalysis(
     ] : []),
   ];
 
+  // Prepend SE approver mentions when category is Software Engineering
+  if (changeManagement.cmCategory === "Software Engineering") {
+    bodyLines.unshift(`<p style="margin:0 0 12px;"><b>Attention SE approvers:</b> @jonathan_marshall ; @eugene_crous; @fred_ras; @michael_belletti</p>`);
+  }
+
   // Build custom fields array with correct FreeScout field IDs and dropdown numeric IDs
   const customFields: FreeScoutCustomField[] = [];
 
@@ -460,7 +716,9 @@ export function buildTicketFromAnalysis(
   }
 
   // Field 11: Change Status (dropdown – needs numeric ID)
-  const changeStatusId = lookupDropdownId(CHANGE_STATUS_IDS, changeManagement.changeStatus);
+  const changeStatusId = changeManagement.cmCategory === "Software Engineering"
+    ? 2  // "Sent for Technical Review"
+    : lookupDropdownId(CHANGE_STATUS_IDS, changeManagement.changeStatus);
   pushField(customFields, FS_FIELD.CHANGE_STATUS, changeStatusId ?? 1); // Default to "New"
 
   // Field 14: CM: Category (dropdown – needs numeric ID)
@@ -585,6 +843,15 @@ export function buildTicketFromAnalysis(
   const devTechId = lookupDropdownId(DEV_TECH_CATEGORY_IDS, changeManagement.devTechCategory);
   pushField(customFields, FS_FIELD.DEV_TECH_CATEGORY, devTechId ?? 1); // Default: N/A (1)
 
+  // Field 176: Change Submitted via MOP Analysis Tool? (dropdown Yes/No)
+  pushField(customFields, FS_FIELD.SUBMITTED_VIA_MOP_TOOL, 2); // Always "Yes" (dropdown ID 2)
+
+  // Field 179: Analysis Results (multiline) — plain-text scoring, findings, recommendations
+  pushField(customFields, FS_FIELD.ANALYSIS_RESULTS, buildAnalysisResultsText(analysis));
+
+  // Collect all attachments (original doc, ad-hoc uploads, embedded files)
+  const attachments = collectAttachments(analysis);
+
   return {
     type: "email",
     mailboxId: 8,
@@ -601,6 +868,7 @@ export function buildTicketFromAnalysis(
           email: customerEmail,
           firstName: customerFirstName,
         },
+        ...(attachments.length > 0 ? { attachments } : {}),
       },
     ],
     imported: false,

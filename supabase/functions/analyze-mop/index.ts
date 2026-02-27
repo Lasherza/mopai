@@ -19,7 +19,8 @@ const CM_CATEGORIES = [
   "Systems and IT",
   "Data Engineering",
   "Cyber Security",
-  "Digital Advertising"
+  "Digital Advertising",
+  "Test"
 ] as const;
 
 const CHANGE_TYPES = [

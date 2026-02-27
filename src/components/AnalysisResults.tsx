@@ -11,7 +11,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { AnalysisResponse, ChangeManagementMetadata } from "@/types/analysis";
-import { createFreeScoutTicket, buildTicketFromAnalysis } from "@/lib/freescout";
+import { createFreeScoutTicket, buildTicketFromAnalysis, postAnalysisNote } from "@/lib/freescout";
 import { toast } from "sonner";
 
 const FREESCOUT_MIN_SCORE = 7;
@@ -27,7 +27,9 @@ export const AnalysisResults = ({ result }: AnalysisResultsProps) => {
   const [showBelowThresholdDialog, setShowBelowThresholdDialog] = useState(false);
   const [submitterEmail, setSubmitterEmail] = useState("");
 
-  const meetsScoreThreshold = result.overallScore >= FREESCOUT_MIN_SCORE;
+  const isSoftwareEngineering = result.changeManagement?.cmCategory === "Software Engineering";
+  const isTestCategory = result.changeManagement?.cmCategory === "Test";
+  const meetsScoreThreshold = isSoftwareEngineering || isTestCategory || result.overallScore >= FREESCOUT_MIN_SCORE;
 
   // Reset ticket submission state when the analysis result changes
   useEffect(() => {
@@ -65,6 +67,14 @@ export const AnalysisResults = ({ result }: AnalysisResultsProps) => {
         submitterEmail,
       );
       const ticket = await createFreeScoutTicket(payload);
+
+      // Post analysis scoring as internal note
+      if (ticket.id) {
+        postAnalysisNote(ticket.id, result, result.changeManagement?.cmCategory).catch((err) =>
+          console.error("Failed to post analysis note:", err)
+        );
+      }
+
       setTicketSubmitted(true);
       setShowEmailDialog(false);
       toast.success(`Ticket created successfully (ID: ${ticket.id || "N/A"})`);
