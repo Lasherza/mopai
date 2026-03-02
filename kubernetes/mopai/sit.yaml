@@ -7,10 +7,9 @@ config:
   environment:
     ENVIRONMENT: sit
     ENABLE_APM: "false"
-
-secrets:
-  VITE_SUPABASE_PROJECT_ID: "zujhyepefzppcwsyjebn"
-  VITE_SUPABASE_PUBLISHABLE_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inp1amh5ZXBlZnpwcGN3c3lqZWJuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Njk1MTI5MTUsImV4cCI6MjA4NTA4ODkxNX0.rZQv9DuUORsro-AOMTy8FVWUsC-ojCJOqc9diXmGSkI"
-  VITE_SUPABASE_URL: "https://zujhyepefzppcwsyjebn.supabase.co"
-  VITE_FREESCOUT_BASE_URL: "https://tickets.ops.rain.co.za"
-  VITE_FREESCOUT_API_KEY: "44ee02911b6e9ef28cd1afcc109ee07c"
+  secrets:
+    VITE_SUPABASE_PROJECT_ID: "zujhyepefzppcwsyjebn"
+    VITE_SUPABASE_PUBLISHABLE_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inp1amh5ZXBlZnpwcGN3c3lqZWJuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Njk1MTI5MTUsImV4cCI6MjA4NTA4ODkxNX0.rZQv9DuUORsro-AOMTy8FVWUsC-ojCJOqc9diXmGSkI"
+    VITE_SUPABASE_URL: "https://zujhyepefzppcwsyjebn.supabase.co"
+    VITE_FREESCOUT_BASE_URL: "https://tickets.ops.rain.co.za"
+    VITE_FREESCOUT_API_KEY: "44ee02911b6e9ef28cd1afcc109ee07c"

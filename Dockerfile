@@ -55,6 +55,12 @@ http {
         gzip_types text/plain text/css application/json application/javascript text/xml application/xml application/xml+rss text/javascript image/svg+xml;
         gzip_min_length 256;
 
+        # Serve runtime env config from writable /tmp
+        location = /env.js {
+            alias /tmp/env.js;
+            add_header Cache-Control "no-cache";
+        }
+
         # Cache static assets
         location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff|woff2|ttf|eot)$ {
             expires 1y;
@@ -69,8 +75,27 @@ http {
 }
 NGINXCONF
 
+# Docker entrypoint: generates /tmp/env.js from VITE_* env vars, then starts nginx
+COPY <<'ENTRYPOINT' /docker-entrypoint-custom.sh
+#!/bin/sh
+set -e
+
+# Generate /tmp/env.js from all VITE_* environment variables
+echo "window.__ENV__ = {" > /tmp/env.js
+env | grep '^VITE_' | while IFS='=' read -r key value; do
+  echo "  \"${key}\": \"${value}\"," >> /tmp/env.js
+done
+echo "};" >> /tmp/env.js
+
+echo "Generated /tmp/env.js with runtime config"
+cat /tmp/env.js
+
+exec nginx -g "daemon off;"
+ENTRYPOINT
+
 # Fix permissions for non-root
-RUN chown -R nginx:nginx /usr/share/nginx/html \
+RUN chmod +x /docker-entrypoint-custom.sh \
+    && chown -R nginx:nginx /usr/share/nginx/html \
     && chown -R nginx:nginx /var/cache/nginx \
     && chown -R nginx:nginx /var/log/nginx \
     && chmod -R 755 /var/log/nginx
@@ -83,4 +108,4 @@ USER nginx
 
 EXPOSE 8080
 
-CMD ["nginx", "-g", "daemon off;"]
+ENTRYPOINT ["/docker-entrypoint-custom.sh"]

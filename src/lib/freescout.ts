@@ -6,8 +6,10 @@ import type {
 } from "@/types/freescout";
 import type { AnalysisResponse, ChangeManagementMetadata } from "@/types/analysis";
 
-const FREESCOUT_BASE_URL = import.meta.env.VITE_FREESCOUT_BASE_URL || "https://tickets.ops.rain.co.za";
-const FREESCOUT_API_KEY = import.meta.env.VITE_FREESCOUT_API_KEY || "";
+import { getEnv } from "@/lib/env";
+
+const FREESCOUT_BASE_URL = getEnv('VITE_FREESCOUT_BASE_URL') || "https://tickets.ops.rain.co.za";
+const FREESCOUT_API_KEY = getEnv('VITE_FREESCOUT_API_KEY') || "";
 
 // ---------------------------------------------------------------------------
 // FreeScout custom field IDs (mailbox 8)
