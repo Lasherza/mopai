@@ -2,5 +2,15 @@ Dockerfile
 kubernetes
 .version
 .gitlab-ci.yml
+
+
+node_modules
+dist
 .git
 .gitignore
+.claude
+.env
+.env.*
+*.md
+supabase
+nul
