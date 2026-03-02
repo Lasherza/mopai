@@ -8,9 +8,11 @@ metadata:
   #description:
   tags:
     - vibe
+    - typescript
+    - react
   annotations:
     vibe.rain.co.za/deletion-policy: delete-all # 'retain-all' or 'retain-repository'
-    gitlab.com/project-slug: 'vibe/mopai'
+    gitlab.com/project-slug: 'laurence.sher/mopai'
     backstage.io/techdocs-ref: dir:.
     goharbor.io/repository-slug: vibe/mopai
     backstage.io/kubernetes-label-selector: 'app.kubernetes.io/name=mopai'
@@ -27,8 +29,8 @@ metadata:
     - title: What is Backstage?
       url: https://backstage.io/docs/overview/what-is-backstage
 spec:
-  type: service
-  owner: user:default/llewellyn.ormerod_rain.co.za
+  type: website
+  owner: user:default/laurence_rain.co.za
   lifecycle: experimental
   system: system:default/vibed-projects
   dependsOn:
