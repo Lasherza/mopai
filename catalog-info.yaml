@@ -1,0 +1,37 @@
+# from base-template
+
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: mopai
+  title: Mopai
+  #description:
+  tags:
+    - vibe
+    - typescript
+    - react
+  annotations:
+    vibe.rain.co.za/deletion-policy: delete-all # 'retain-all' or 'retain-repository'
+    gitlab.com/project-slug: 'laurence.sher/mopai'
+    backstage.io/techdocs-ref: dir:.
+    goharbor.io/repository-slug: vibe/mopai
+    backstage.io/kubernetes-label-selector: 'app.kubernetes.io/name=mopai'
+    argocd/app-selector: service=mopai
+  links:
+    - title: Dashboard
+      url: https://dashboard.vibe.rain.co.za
+    - title: SIT Status (Gatus)
+      url: https://gatus.vibe.rain.co.za/endpoints/ingress_mopai-sit-vibe-rain-co-za
+    - title: PROD Status (Gatus)
+      url: https://gatus.vibe.rain.co.za/endpoints/ingress_mopai-vibe-rain-co-za
+    - title: Logs
+      url: "https://thunderstorm.rain.network/s/vibe/app/discover#/?_g=(query:(language:kuery,query:'kubernetes.pod_name%20:%20mopai'))"
+    - title: What is Backstage?
+      url: https://backstage.io/docs/overview/what-is-backstage
+spec:
+  type: website
+  owner: user:default/laurence_rain.co.za
+  lifecycle: experimental
+  system: system:default/vibed-projects
+  dependsOn:
+    - system:default/vibe-k8s

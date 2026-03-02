@@ -1,3 +1,9 @@
+Dockerfile
+kubernetes
+.version
+.gitlab-ci.yml
+
+
 node_modules
 dist
 .git

@@ -1,35 +1,71 @@
 replicaCount: 1
 
 image:
-  repository: harbor.cicd.rain.co.za/mopai/mopai
-  tag: latest
+  repository: harbor.cicd.rain.co.za/vibe/mopai
   pullPolicy: Always
+  tag: ""
 
-service:
-  type: ClusterIP
-  port: 80
-  targetPort: 8080
+imagePullSecrets:
+  - name: harbor-cicd-pull-secret
 
-containerPort: 8080
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  automount: true
+  annotations: {}
+  name: ""
 
 securityContext:
-  runAsNonRoot: true
-  runAsUser: 101    # nginx user UID in alpine
-  runAsGroup: 101   # nginx group GID in alpine
   readOnlyRootFilesystem: true
+  runAsNonRoot: true
   allowPrivilegeEscalation: false
+  runAsUser: 101 # nginx user
+  runAsGroup: 101 # nginx group
   capabilities:
     drop:
       - ALL
 
-# Writable volumes required by nginx when running with readOnlyRootFilesystem
-volumeMounts:
-  - name: tmp
-    mountPath: /tmp
-  - name: nginx-cache
-    mountPath: /var/cache/nginx
-  - name: nginx-log
-    mountPath: /var/log/nginx
+service:
+  type: ClusterIP
+  port: 8080
+
+containerPort: 8080
+
+ingress:
+  enabled: true
+  className: null
+  annotations: {}
+
+resources:
+  limits:
+    cpu: 200m
+    memory: 512Mi
+  requests:
+    cpu: 100m
+    memory: 512Mi
+
+livenessProbe:
+  httpGet:
+    path: /
+    port: 8080
+  timeoutSeconds: 10
+  initialDelaySeconds: 10
+
+readinessProbe:
+  httpGet:
+    path: /
+    port: 8080
+  timeoutSeconds: 10
+  initialDelaySeconds: 5
+
+autoscaling:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 80
+  targetMemoryUtilizationPercentage: 80
 
 volumes:
   - name: tmp
@@ -39,24 +75,39 @@ volumes:
   - name: nginx-log
     emptyDir: {}
 
-resources:
-  requests:
-    cpu: 50m
-    memory: 64Mi
-  limits:
-    cpu: 200m
-    memory: 128Mi
+volumeMounts:
+  - name: tmp
+    mountPath: /tmp
+    readOnly: false
+  - name: nginx-cache
+    mountPath: /var/cache/nginx
+    readOnly: false
+  - name: nginx-log
+    mountPath: /var/log/nginx
+    readOnly: false
 
-livenessProbe:
-  httpGet:
-    path: /
-    port: 8080
-  initialDelaySeconds: 5
-  periodSeconds: 10
+# Prometheus metrics configuration
+metrics:
+  enabled: true
+  path: /api/metrics
 
-readinessProbe:
-  httpGet:
-    path: /
-    port: 8080
-  initialDelaySeconds: 3
-  periodSeconds: 5
+# Prometheus ServiceMonitor (requires prometheus-operator)
+# Uncomment to enable ServiceMonitor for automatic scraping
+# serviceMonitor:
+#   enabled: true
+#   interval: 30s
+#   scrapeTimeout: 10s
+#   labels: {}
+
+config:
+  environment:
+    PORT: 8080
+    ENVIRONMENT: sit
+    ENABLE_METRICS: true
+    FILE_LOGGING_ENABLED: false
+    # Elastic APM (optional - set ENABLE_APM to true to enable)
+    ENABLE_APM: false
+    APM_SERVER_URL: https://apm.sit.vibes.rain.network
+  secrets:
+    {}
+    # APM_SECRET_TOKEN: ""
