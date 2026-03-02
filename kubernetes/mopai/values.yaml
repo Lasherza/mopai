@@ -21,6 +21,7 @@ securityContext:
   readOnlyRootFilesystem: true
   runAsNonRoot: true
   allowPrivilegeEscalation: false
+  runAsUser: 101 # nginx user
 
 service:
   type: ClusterIP
@@ -65,6 +66,9 @@ volumes:
     emptyDir: {}
   - name: logs
     emptyDir: {}
+  - name: nginx-cache
+    emptyDir: {}
+
 
 volumeMounts:
   - name: tmp
@@ -72,6 +76,9 @@ volumeMounts:
     readOnly: false
   - name: logs
     mountPath: /app/logs
+    readOnly: false
+  - name: nginx-cache
+    mountPath: /var/cache/nginx
     readOnly: false
 
 # Prometheus metrics configuration
