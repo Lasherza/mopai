@@ -262,6 +262,7 @@ export type DevTechCategory = typeof DEV_TECH_CATEGORIES[number];
 export interface ChangeManagementMetadata {
   changeStatus?: ChangeStatus;
   cmCategory?: CMCategory;
+  submittedBy?: string;
   implementedBy?: Implementer;
   standardChangeItem?: StandardChangeItem;
   urgency?: UrgencyLevel;

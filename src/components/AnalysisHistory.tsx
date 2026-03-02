@@ -90,7 +90,11 @@ export const AnalysisHistory = ({ analyses, onSelect, onDelete }: AnalysisHistor
                         {analysis.overall_score.toFixed(1)}/10
                       </Badge>
                     </div>
-                    <p className="text-sm text-muted-foreground truncate">{analysis.file_name}</p>
+                    <p className="text-sm text-muted-foreground truncate">
+                      {analysis.file_name === "Manual Input"
+                        ? (analysis.analysis_data.changeManagement?.submittedBy || "Manual Input")
+                        : analysis.file_name}
+                    </p>
                     <p className="text-sm text-muted-foreground">{analysis.domain}</p>
                     {analysis.system && (
                       <p className="text-sm text-muted-foreground">{analysis.system}</p>

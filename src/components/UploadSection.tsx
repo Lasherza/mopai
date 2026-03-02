@@ -664,6 +664,19 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
           </div>
 
           <div className="space-y-2">
+            <Label htmlFor="submittedBy" className="text-sm font-medium">
+              Submitted By
+            </Label>
+            <Input
+              id="submittedBy"
+              placeholder="e.g. John Smith"
+              value={changeManagement.submittedBy || ""}
+              onChange={(e) => setChangeManagement({ ...changeManagement, submittedBy: e.target.value })}
+              className="bg-background/60 focus:bg-background transition-colors"
+            />
+          </div>
+
+          <div className="space-y-2">
             <Label htmlFor="title" className="text-sm font-medium">
               Title of Change
             </Label>
