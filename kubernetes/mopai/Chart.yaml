@@ -1,0 +1,6 @@
+apiVersion: v2
+name: mopai
+description: Helm chart for mopai
+type: application
+version: 0.0.1
+appVersion: 0.0.1
