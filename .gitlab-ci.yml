@@ -1,0 +1,21 @@
+# from base-template
+
+variables:
+  HARBOR_NAMESPACE: vibe
+  CALENDAR_VERSION: true
+
+include:
+  - project: software-engineering/catalyst/pipeline-templates
+    ref: main
+    file: pipeline.docker.helm.gitlab-ci.yml
+
+sit:
+  variables:
+    KUBE_CLUSTER: vibe
+    HELM_NAMESPACE: sit
+
+prod:
+  variables:
+    KUBE_CLUSTER: vibe
+    HELM_NAMESPACE: prod
+

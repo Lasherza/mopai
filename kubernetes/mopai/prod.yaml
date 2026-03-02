@@ -1,0 +1,9 @@
+ingress:
+  host: mopai.vibe.rain.co.za
+  path: /
+  tlsSecretName: oss-rain-network
+
+config:
+  environment:
+    ENVIRONMENT: prod
+    ENABLE_APM: "true"

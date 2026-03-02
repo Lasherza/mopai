@@ -1,0 +1,12 @@
+{{- if (.Values.config).environment -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "application.fullname" . }}-environment
+  labels:
+    {{- include "application.labels" . | nindent 4 }}
+data:
+  {{ range $k, $v := .Values.config.environment }}
+  {{ $k | upper }}: {{ $v | quote }}
+  {{- end -}}
+{{- end }}
