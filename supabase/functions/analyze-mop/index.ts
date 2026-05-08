@@ -911,24 +911,42 @@ serve(async (req) => {
         ]
       : [{ type: "text" as const, text: userPrompt }];
 
-    const response = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "x-api-key": ANTHROPIC_API_KEY,
-        "Content-Type": "application/json",
-        "anthropic-version": "2023-06-01"
-      },
-      body: JSON.stringify({
-        model: "claude-sonnet-4-20250514",
-        max_tokens: changeType === "Standard Change" ? 4096 : changeType === "Work Order" ? 8192 : 12000,
-        system: systemPrompt,
-        tools: [toolSchema],
-        tool_choice: { type: "tool", name: "mop_analysis" },
-        messages: [
-          { role: "user", content: userContent }
-        ]
-      }),
-    });
+    const abortController = new AbortController();
+    const timeoutId = setTimeout(() => abortController.abort(), 120_000);
+
+    let response: Response;
+    try {
+      response = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: {
+          "x-api-key": ANTHROPIC_API_KEY,
+          "Content-Type": "application/json",
+          "anthropic-version": "2023-06-01"
+        },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-20250514",
+          max_tokens: changeType === "Standard Change" ? 4096 : changeType === "Work Order" ? 8192 : 12000,
+          system: systemPrompt,
+          tools: [toolSchema],
+          tool_choice: { type: "tool", name: "mop_analysis" },
+          messages: [
+            { role: "user", content: userContent }
+          ]
+        }),
+        signal: abortController.signal,
+      });
+    } catch (fetchError) {
+      clearTimeout(timeoutId);
+      if (fetchError instanceof Error && fetchError.name === "AbortError") {
+        console.error("Anthropic API call timed out after 120s");
+        return new Response(
+          JSON.stringify({ error: "TIMEOUT", message: "Analysis timed out — the document may be too large or the AI service is under load. Try a smaller document or reduce attachments." }),
+          { status: 504, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+      throw fetchError;
+    }
+    clearTimeout(timeoutId);
 
     console.log(`Anthropic API response received in ${Date.now() - startTime}ms, status: ${response.status}`);
 

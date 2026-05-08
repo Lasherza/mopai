@@ -608,6 +608,10 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
         throw new Error("No analysis data received from the server");
       }
 
+      if (data.error === "TIMEOUT") {
+        throw new Error("TIMEOUT");
+      }
+
       const enrichedData = {
         ...data,
         changeManagement: finalChangeManagement,
@@ -630,8 +634,10 @@ export const UploadSection = ({ onAnalysisComplete, isAnalyzing, setIsAnalyzing,
       let errorMessage = "Failed to analyze MOP document.";
       
       if (error instanceof Error) {
-        if (error.message.includes("Failed to fetch") || error.message.includes("FunctionsFetchError")) {
-          errorMessage = "Network error - the analysis is taking longer than expected. Please try again with a smaller document or check your connection.";
+        if (error.message === "TIMEOUT" || error.message.includes("timed out") || error.message.includes("504")) {
+          errorMessage = "Analysis timed out — the document may be too large or the AI service is under load. Try a smaller document or reduce attachments.";
+        } else if (error.message.includes("Failed to fetch") || error.message.includes("FunctionsFetchError")) {
+          errorMessage = "Network error — could not reach the analysis service. Please check your connection and try again.";
         } else if (error.message.includes("rate limit")) {
           errorMessage = "Rate limit exceeded. Please wait a moment and try again.";
         } else {
